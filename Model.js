@@ -356,6 +356,13 @@ function deleteTargets(downloads, marked, cursorIndex) {
   return row && row.id ? [row.id] : []
 }
 
+// Running, but how far along is anyone's guess: the video page is still being
+// read, or the stream has not said how big it is.
+function sizeUnknown(d) {
+  if (!d || d.status !== "downloading") return false
+  return !(Number(d.total) > 0 && Number(d.bytes) > 0)
+}
+
 // Text handed to `catch <cmd> -`, which reads one line and does not wait for
 // the pipe to close: the newline is what ends it.
 function stdinLine(text) {

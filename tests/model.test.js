@@ -10,7 +10,7 @@ const path = require("node:path")
 const src = fs
   .readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine }")()
+const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine, sizeUnknown }")()
 
 assert.strictEqual(Model.expandHome("~", "/home/you"), "/home/you")
 assert.strictEqual(Model.expandHome("~/Downloads/catch", "/home/you"), "/home/you/Downloads/catch")
@@ -391,5 +391,15 @@ const panel = fs.readFileSync(path.join(__dirname, "..", "Panel.qml"), "utf8")
 const writes = panel.match(/\bwrite\([^\n]*/g) || []
 assert.strictEqual(writes.length, 2, "both command runners write stdin")
 for (const w of writes) assert.strictEqual(w, "write(Model.stdinLine(pendingInput))")
+
+// A running row whose size is not known yet gets the wave instead of a bar.
+// yt-dlp announces a size before the first byte that is often only the sound
+// stream, so a size alone is not enough: bytes have to be moving too.
+assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 0, total: 0 }), true)
+assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 0, total: 2618342 }), true)
+assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 712, total: 0 }), true)
+assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 712, total: 1000 }), false)
+assert.strictEqual(Model.sizeUnknown({ status: "queued", bytes: 0, total: 0 }), false)
+assert.strictEqual(Model.sizeUnknown({ status: "done", bytes: 0, total: 0 }), false)
 
 console.log("model.test.js: ok")

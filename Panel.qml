@@ -2358,9 +2358,10 @@ Panel {
                         height: 5
                         radius: 2.5
                         visible: card._busy
-                        color: Util.alpha(root.dim, 0.22)
+                        color: Util.alpha(root.dim, 0.22 * (1 - gathering.gain))
 
                         Rectangle {
+                          visible: !gathering.active
                           width: parent.width * root.fraction(card.entry)
                           height: parent.height
                           radius: 2.5
@@ -2368,6 +2369,15 @@ Panel {
                           Behavior on width {
                             NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
                           }
+                        }
+
+                        Gathering {
+                          id: gathering
+                          anchors.fill: parent
+                          active: Model.sizeUnknown(card.entry)
+                          color: root.accent
+                          period: Style.duration(1600)
+                          settle: Style.duration(180)
                         }
                       }
 
