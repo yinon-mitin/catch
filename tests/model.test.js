@@ -10,7 +10,7 @@ const path = require("node:path")
 const src = fs
   .readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk }")()
+const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine }")()
 
 assert.strictEqual(Model.expandHome("~", "/home/you"), "/home/you")
 assert.strictEqual(Model.expandHome("~/Downloads/catch", "/home/you"), "/home/you/Downloads/catch")
@@ -381,5 +381,15 @@ assert.strictEqual(Model.placement("bar"), "bar")
 assert.strictEqual(Model.placement(""), "bar")
 assert.strictEqual(Model.placement(null), "bar")
 assert.strictEqual(Model.placement("sideways"), "bar")
+
+// `catch <cmd> -` reads ONE LINE from stdin and the panel never closes the
+// pipe, so text sent without a newline leaves the command waiting forever and
+// every later command queued behind it.
+assert.strictEqual(Model.stdinLine("https://a/x https://b/y"), "https://a/x https://b/y\n")
+assert.strictEqual(Model.stdinLine("https://a/x\n"), "https://a/x\n")
+const panel = fs.readFileSync(path.join(__dirname, "..", "Panel.qml"), "utf8")
+const writes = panel.match(/\bwrite\([^\n]*/g) || []
+assert.strictEqual(writes.length, 2, "both command runners write stdin")
+for (const w of writes) assert.strictEqual(w, "write(Model.stdinLine(pendingInput))")
 
 console.log("model.test.js: ok")

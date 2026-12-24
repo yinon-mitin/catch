@@ -356,6 +356,13 @@ function deleteTargets(downloads, marked, cursorIndex) {
   return row && row.id ? [row.id] : []
 }
 
+// Text handed to `catch <cmd> -`, which reads one line and does not wait for
+// the pipe to close: the newline is what ends it.
+function stdinLine(text) {
+  var line = String(text)
+  return line.charAt(line.length - 1) === "\n" ? line : line + "\n"
+}
+
 // Every http(s) link in a pasted block, in order and without duplicates.
 // One link, one per line, or a paragraph of prose around them all work: the
 // text is scanned rather than split, so a pasted chat message contributes

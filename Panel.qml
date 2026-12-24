@@ -1489,7 +1489,7 @@ Panel {
     property string pendingInput: ""
     onStarted: {
       if (pendingInput !== "") {
-        write(pendingInput)
+        write(Model.stdinLine(pendingInput))
         pendingInput = ""
       }
     }
@@ -1512,7 +1512,7 @@ Panel {
     property string pendingInput: ""
     onStarted: {
       if (pendingInput !== "") {
-        write(pendingInput)
+        write(Model.stdinLine(pendingInput))
         pendingInput = ""
       }
     }
