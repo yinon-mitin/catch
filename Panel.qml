@@ -2395,6 +2395,7 @@ Panel {
                       // block is done (accent), active (accent, partial fill
                       // approximated by overall fraction), or pending (dim).
                       Row {
+                        id: segRow
                         width: parent.width
                         height: 3
                         spacing: 2
@@ -2402,13 +2403,13 @@ Panel {
                         visible: card._busy && segs && Number(segs.total) > 1
 
                         Repeater {
-                          model: parent.segs ? Number(parent.segs.total) : 0
+                          model: segRow.segs ? Number(segRow.segs.total) : 0
                           delegate: Rectangle {
-                            width: (parent.parent.width - (Number(parent.parent.segs.total) - 1) * 2) / Number(parent.parent.segs.total)
-                            height: parent.parent.height
+                            width: (segRow.width - (Number(segRow.segs.total) - 1) * 2) / Number(segRow.segs.total)
+                            height: segRow.height
                             radius: 1.5
                             color: {
-                              var done = Number(parent.parent.segs.done) || 0
+                              var done = Number(segRow.segs.done) || 0
                               if (index < done) return root.accent
                               if (index === done) return Util.alpha(root.accent, 0.55)
                               return Util.alpha(root.dim, 0.18)
