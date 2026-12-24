@@ -2169,6 +2169,21 @@ Panel {
                     readonly property bool _busy: status === "downloading" || status === "queued"
 
                     implicitHeight: cardBody.implicitHeight + Style.spacing.xl * 2
+
+                    // A new download joins the end of a list that may be longer
+                    // than the panel: scroll until it can be seen. Delayed
+                    // because the panel is still finding its height.
+                    Component.onCompleted: if (_busy) revealTimer.start()
+                    Timer {
+                      id: revealTimer
+                      interval: 300
+                      onTriggered: {
+                        var bottom = card.mapToItem(contentScroll.contentItem, 0, card.height).y + Style.spacing.xl
+                        var lowest = Math.max(0, contentScroll.contentHeight - contentScroll.height)
+                        if (bottom > contentScroll.contentY + contentScroll.height)
+                          contentScroll.contentY = Math.min(lowest, bottom - contentScroll.height)
+                      }
+                    }
                     // A marked row has to read as marked without being opened:
                     // the cursor only moves while the keys are in use, but a
                     // mark has to stay visible afterwards. So the mark gets the
