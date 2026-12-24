@@ -42,7 +42,9 @@ file; it reads it and asks the CLI to act.
 
 ## Requirements
 
-Catch ships a prebuilt Linux x86_64 backend in `bin/dist`; nothing is compiled.
+This fork ships a prebuilt Linux **aarch64** backend in `bin/dist`; nothing is
+compiled. For x86_64 use the [original Catch](https://github.com/tahadx/catch).
+The fork also uses no download mirrors unless you add them.
 It uses programs already on an Omarchy machine, except `yt-dlp`:
 
 | Program | Needed for | Source |

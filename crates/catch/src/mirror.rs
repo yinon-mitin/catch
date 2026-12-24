@@ -36,10 +36,12 @@ pub struct Mirror {
 }
 
 /// Shown in a fresh shell.json entry and in the panel before the first save.
-pub const DEFAULT_MIRRORS_JSON: &str = r#"[{"kind":"github","template":"https://gh-proxy.com/{url}"},{"kind":"huggingface","template":"https://hf-mirror.com/{path}"}]"#;
+/// Empty on purpose: a mirror sends the link through someone else's server,
+/// so it is only used when the user adds one.
+pub const DEFAULT_MIRRORS_JSON: &str = "[]";
 
 /// Mirrors configured for this process: `CATCH_MIRRORS` first, then the
-/// widget entry in shell.json, then the two defaults.
+/// widget entry in shell.json. There are none by default.
 pub fn configured() -> Vec<Mirror> {
     if let Ok(raw) = std::env::var("CATCH_MIRRORS") {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
@@ -261,18 +263,10 @@ mod tests {
     }
 
     #[test]
-    fn defaults_rewrite_github_and_huggingface() {
-        assert_eq!(
-            candidates("https://github.com/o/r/releases/download/v1/file.zip"),
-            vec!["https://gh-proxy.com/https://github.com/o/r/releases/download/v1/file.zip"]
-        );
-        assert_eq!(
-            candidates("https://huggingface.co/o/r/resolve/main/config.json?download=true"),
-            vec!["https://hf-mirror.com/o/r/resolve/main/config.json?download=true"]
-        );
-        assert!(candidates("https://example.com/file.zip").is_empty());
-        assert!(defaults().iter().any(|m| m.kind == Kind::Github));
-        assert!(defaults().iter().any(|m| m.kind == Kind::HuggingFace));
+    fn no_mirrors_by_default() {
+        assert!(defaults().is_empty());
+        assert!(candidates("https://github.com/o/r/releases/download/v1/file.zip").is_empty());
+        assert!(candidates("https://huggingface.co/o/r/resolve/main/config.json").is_empty());
     }
 
     #[test]

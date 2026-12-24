@@ -40,7 +40,7 @@ Panel {
   // Optional transport mirrors. Empty by default only when the user has
   // explicitly saved an empty list; the defaults below keep a fresh install
   // useful without editing shell.json by hand.
-  readonly property string defaultMirrors: '[{"kind":"github","template":"https://gh-proxy.com/{url}"},{"kind":"huggingface","template":"https://hf-mirror.com/{path}"}]'
+  readonly property string defaultMirrors: '[]'
   property var mirrorList: []
   // One entry per category: name, folder under the download base, suffixes.
   // The same JSON lives in manifest.json and in the backend defaults.
