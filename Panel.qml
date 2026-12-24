@@ -2354,11 +2354,31 @@ Panel {
 
                       // Progress bar: a clean, visible fill, IDM-style.
                       Rectangle {
+                        id: track
                         width: parent.width
                         height: 5
                         radius: 2.5
                         visible: card._busy
                         color: Util.alpha(root.dim, 0.22)
+
+                        // Size not known yet (the video page is still being
+                        // read): a block travels along the empty track.
+                        Rectangle {
+                          id: sweep
+                          visible: card.status === "downloading" && !(card.entry.total > 0)
+                          width: track.width * 0.25
+                          height: track.height
+                          radius: 2.5
+                          color: root.accent
+
+                          NumberAnimation on x {
+                            running: sweep.visible && root.opened && Style.duration(1200) > 0
+                            from: 0
+                            to: track.width - sweep.width
+                            duration: Style.duration(1200)
+                            loops: Animation.Infinite
+                          }
+                        }
 
                         Rectangle {
                           width: parent.width * root.fraction(card.entry)
