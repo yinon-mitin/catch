@@ -2365,7 +2365,7 @@ Panel {
                         // read): a block travels along the empty track.
                         Rectangle {
                           id: sweep
-                          visible: card.status === "downloading" && !(card.entry.total > 0)
+                          visible: card.entry.status === "downloading" && !(card.entry.total > 0)
                           width: track.width * 0.25
                           height: track.height
                           radius: 2.5
