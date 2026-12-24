@@ -205,7 +205,7 @@ async fn fetch(
         "--progress",
         "--newline",
         "--progress-template",
-        "CATCH_PROG\t%(progress.downloaded_bytes)s\t%(progress.total_bytes)s",
+        "CATCH_PROG\t%(progress.downloaded_bytes)s\t%(progress.total_bytes)s\t%(progress.total_bytes_estimate)s\t%(progress.fragment_index)s\t%(progress.status)s",
     ]);
     if audio_only {
         // Best audio stream, no re-encode: fast and format-preserving.
@@ -323,6 +323,46 @@ enum RunOutcome {
     Idle(Duration),
 }
 
+/// Turns yt-dlp's per-stream progress into one figure for the row. A video
+/// page is usually two downloads, picture then sound, and a streamed (HLS)
+/// picture never says how big it is, only an estimate.
+#[derive(Default)]
+struct StreamProgress {
+    /// Bytes of the streams already finished.
+    finished: u64,
+}
+
+impl StreamProgress {
+    /// `rest` is a `CATCH_PROG` line: downloaded, total, estimate, fragment
+    /// index, status. Returns (bytes, total); a total of 0 means unknown.
+    fn read(&mut self, rest: &str) -> (u64, u64) {
+        let mut parts = rest.split('\t');
+        let mut field = || parts.next().unwrap_or("").trim();
+        let done = field().parse::<u64>().unwrap_or(0);
+        let exact = field().parse::<u64>().ok().filter(|n| *n > 0);
+        let estimate = field().parse::<f64>().ok();
+        let fragment = field().parse::<u64>().ok();
+        let status = field();
+        // The first estimates are drawn from a few hundred bytes and are off
+        // by orders of magnitude; from the third fragment on they are close.
+        let total = exact
+            .or_else(|| {
+                estimate
+                    .filter(|n| *n >= 1.0 && fragment.is_none_or(|i| i >= 2))
+                    .map(|n| (n as u64).max(done))
+            })
+            .unwrap_or(0);
+        let row = (
+            self.finished + done,
+            if total > 0 { self.finished + total } else { 0 },
+        );
+        if status == "finished" {
+            self.finished += done;
+        }
+        row
+    }
+}
+
 /// Read stdout lines until EOF or an order arrives. Everything that is not a
 /// protocol line is stderr-worthy noise and capped.
 #[allow(clippy::type_complexity)]
@@ -338,6 +378,7 @@ async fn read_run(
     let mut last_err = String::new();
     let mut title: Option<String> = None;
     let mut saw_progress = false;
+    let mut progress = StreamProgress::default();
 
     loop {
         // yt-dlp can sit silent for minutes while a stalled connection
@@ -391,19 +432,15 @@ async fn read_run(
         let line = line.unwrap_or_default();
         last_output = Instant::now();
         if let Some(rest) = line.strip_prefix("CATCH_PROG\t") {
-            let mut parts = rest.split('\t');
-            let bytes = parts.next().and_then(|s| s.parse::<u64>().ok());
-            let total = parts
-                .next()
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
+            // Read every line, even the ones the flush throttle drops: a
+            // "finished" line is what carries one stream into the next.
+            let (bytes, total) = progress.read(rest);
             // A skipped download still emits one line, with NA (or 0) for
             // the downloaded counter and no bytes actually moving. Only a
             // real byte count marks a transfer.
-            if bytes.is_some_and(|b| b > 0) {
+            if bytes > 0 {
                 saw_progress = true;
             }
-            let bytes = bytes.unwrap_or(0);
             if last_flush.elapsed() >= Duration::from_millis(250) {
                 last_flush = Instant::now();
                 let _ = update_state(|state| {
@@ -711,6 +748,44 @@ mod copy_name_tests {
             "valid UTF-8"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod stream_progress_tests {
+    use super::*;
+
+    // Lines as yt-dlp printed them for a YouTube video: an HLS video stream
+    // with no total, only an estimate, then a plain audio stream.
+    #[test]
+    fn hls_total_comes_from_the_estimate_once_it_settles() {
+        let mut p = StreamProgress::default();
+        assert_eq!(p.read("712\tNA\t712\t0\tdownloading"), (712, 0));
+        assert_eq!(p.read("3784\tNA\t25172.0\t1\tdownloading"), (3784, 0));
+        assert_eq!(
+            p.read("2650964\tNA\t44422035.666666664\t3\tdownloading"),
+            (2_650_964, 44_422_035)
+        );
+    }
+
+    #[test]
+    fn a_second_stream_adds_to_the_first() {
+        let mut p = StreamProgress::default();
+        assert_eq!(
+            p.read("41905340\t41905340\tNA\tNA\tfinished"),
+            (41_905_340, 41_905_340)
+        );
+        assert_eq!(
+            p.read("1024\t2618342\tNA\tNA\tdownloading"),
+            (41_906_364, 44_523_682)
+        );
+    }
+
+    #[test]
+    fn short_and_skipped_lines_stay_unknown_rather_than_wrong() {
+        let mut p = StreamProgress::default();
+        assert_eq!(p.read("50\t100"), (50, 100));
+        assert_eq!(p.read("NA\tNA\tNA\tNA\tfinished"), (0, 0));
     }
 }
 
