@@ -2373,7 +2373,7 @@ Panel {
                         height: 5
                         radius: 2.5
                         visible: card._busy
-                        color: Util.alpha(root.dim, 0.22 * (1 - gathering.gain))
+                        color: Util.alpha(root.dim, 0.22)
 
                         Rectangle {
                           visible: !gathering.active
@@ -2391,7 +2391,7 @@ Panel {
                           anchors.fill: parent
                           active: Model.sizeUnknown(card.entry)
                           color: root.accent
-                          period: Style.duration(1600)
+                          period: Style.duration(3200)
                           settle: Style.duration(180)
                         }
                       }
