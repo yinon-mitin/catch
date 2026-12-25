@@ -10,7 +10,7 @@ const path = require("node:path")
 const src = fs
   .readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine, sizeUnknown }")()
+const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine, sizeUnknown, waterStage, showsWater }")()
 
 assert.strictEqual(Model.expandHome("~", "/home/you"), "/home/you")
 assert.strictEqual(Model.expandHome("~/Downloads/catch", "/home/you"), "/home/you/Downloads/catch")
@@ -401,5 +401,23 @@ assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 712, total:
 assert.strictEqual(Model.sizeUnknown({ status: "downloading", bytes: 712, total: 1000 }), false)
 assert.strictEqual(Model.sizeUnknown({ status: "queued", bytes: 0, total: 0 }), false)
 assert.strictEqual(Model.sizeUnknown({ status: "done", bytes: 0, total: 0 }), false)
+
+// What the water in the progress bar should be doing for each row.
+const stage = (d) => Model.waterStage(d)
+assert.strictEqual(stage({ status: "downloading", kind: "video", title: "", bytes: 0, total: 0 }), "searching")
+assert.strictEqual(stage({ status: "downloading", kind: "video", title: "T", bytes: 0, total: 2618342 }), "unknown")
+assert.strictEqual(stage({ status: "downloading", kind: "video", title: "", bytes: 712, total: 1000 }), "loading")
+assert.strictEqual(stage({ status: "downloading", kind: "file", title: "", bytes: 0, total: 0 }), "unknown")
+assert.strictEqual(stage({ status: "downloading", kind: "file", bytes: 712, total: 1000 }), "loading")
+for (const status of ["queued", "paused", "error", "cancelled"]) assert.strictEqual(stage({ status, bytes: 1, total: 2 }), "paused")
+assert.strictEqual(stage({ status: "done", bytes: 2, total: 2 }), "done")
+assert.strictEqual(stage(null), "paused")
+
+// Rows with a bar: whatever is running, waiting or paused, and one just finished
+// until its last wave has played.
+for (const status of ["queued", "downloading", "paused"]) assert.strictEqual(Model.showsWater(status, false), true)
+for (const status of ["error", "cancelled"]) { assert.strictEqual(Model.showsWater(status, false), false); assert.strictEqual(Model.showsWater(status, true), false) }
+assert.strictEqual(Model.showsWater("done", false), false)
+assert.strictEqual(Model.showsWater("done", true), true)
 
 console.log("model.test.js: ok")

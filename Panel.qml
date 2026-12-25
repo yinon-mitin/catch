@@ -1397,6 +1397,12 @@ Panel {
     return root.speeds[id] || ""
   }
 
+  // The same rate as a number of bytes a second, for the water.
+  function rateFor(id) {
+    var seen = root.speedSeen[id]
+    return seen ? seen.rate : 0
+  }
+
   // True while the scheduler is holding this queued row out of hours.
   // Looked up from the parsed queue state, so no ListModel role changes.
   function scheduledFor(id) {
@@ -2168,12 +2174,24 @@ Panel {
                     readonly property bool _hot: isCursor || cardHover.containsMouse
                     readonly property bool _busy: status === "downloading" || status === "queued"
 
+                    // The download ended while the panel was open: the bar stays
+                    // until its last wave has played.
+                    property bool finishing: false
+                    property string _was: ""
+                    onStatusChanged: {
+                      finishing = status === "done" && (_was === "downloading" || _was === "queued") && root.opened
+                      _was = status
+                    }
+
                     implicitHeight: cardBody.implicitHeight + Style.spacing.xl * 2
 
                     // A new download joins the end of a list that may be longer
                     // than the panel: scroll until it can be seen. Delayed
                     // because the panel is still finding its height.
-                    Component.onCompleted: if (_busy) revealTimer.start()
+                    Component.onCompleted: {
+                      _was = status
+                      if (_busy) revealTimer.start()
+                    }
                     Timer {
                       id: revealTimer
                       interval: 300
@@ -2367,33 +2385,21 @@ Panel {
                         }
                       }
 
-                      // Progress bar: a clean, visible fill, IDM-style.
-                      Rectangle {
+                      // Progress bar: water, from https://github.com/yinon-mitin/water-bar.
+                      // It smooths the reports itself, so nothing here animates them.
+                      WaterBar {
+                        id: water
                         width: parent.width
-                        height: 5
-                        radius: 2.5
-                        visible: card._busy
-                        color: Util.alpha(root.dim, 0.22)
-
-                        Rectangle {
-                          visible: !gathering.active
-                          width: parent.width * root.fraction(card.entry)
-                          height: parent.height
-                          radius: 2.5
-                          color: card.status === "error" ? root.urgent : root.accent
-                          Behavior on width {
-                            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                          }
-                        }
-
-                        Gathering {
-                          id: gathering
-                          anchors.fill: parent
-                          active: Model.sizeUnknown(card.entry)
-                          color: root.accent
-                          period: Style.duration(3200)
-                          settle: Style.duration(180)
-                        }
+                        height: Style.space(20)
+                        visible: Model.showsWater(card.status, card.finishing)
+                        stage: Model.waterStage(card.entry)
+                        progress: root.fraction(card.entry)
+                        speed: root.rateFor(card.did)
+                        color: root.accent
+                        track: Util.alpha(root.dim, 0.22)
+                        animated: Style.duration(1000) > 0
+                        running: root.opened
+                        onFinished: card.finishing = false
                       }
 
                       // Segment bar: one block per byte range, IDM-style. Each

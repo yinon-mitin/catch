@@ -280,8 +280,10 @@ Anatomy, top to bottom:
    The live head carries speed and ETA; the static tail carries kind, size,
    segment count, and percent. The static tail takes the elide; size has display
    priority, so a live head must not consume the whole line.
-3. **Progress bar**: 5 px, radius 2.5, accent fill (urgent on error), only while
-   busy. Width animates over 250 ms with `OutCubic`.
+3. **Progress bar**: 20 px of water in accent, while queued, running or paused,
+   and until its last wave has played after the end. `WaterBar.qml` and
+   `water.js` are copies from https://github.com/yinon-mitin/water-bar: change
+   them there and bring them here with its `bin/water-bar update`.
 4. **Segment bar**: 3 px blocks, one per range, only when `segments.total > 1`.
    Done blocks are accent, the active block is accent at `0.55`, pending blocks
    are `dim` at `0.18`.

@@ -363,6 +363,21 @@ function sizeUnknown(d) {
   return !(Number(d.total) > 0 && Number(d.bytes) > 0)
 }
 
+// The stage WaterBar shows for a row. Anything that is not moving is calm water.
+function waterStage(d) {
+  var status = String((d && d.status) || "")
+  if (status === "done") return "done"
+  if (status !== "downloading") return "paused"
+  if (!sizeUnknown(d)) return "loading"
+  return String(d.kind || "file") === "video" && String(d.title || "") === "" && !(Number(d.bytes) > 0) ? "searching" : "unknown"
+}
+
+// Whether a row has a progress bar. finishing: its download ended just now
+// and the bar is still playing the end.
+function showsWater(status, finishing) {
+  return status === "downloading" || status === "queued" || status === "paused" || (status === "done" && finishing === true)
+}
+
 // Text handed to `catch <cmd> -`, which reads one line and does not wait for
 // the pipe to close: the newline is what ends it.
 function stdinLine(text) {
