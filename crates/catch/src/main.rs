@@ -1132,6 +1132,9 @@ fn remove_one(id: &str, delete_file: bool) -> Result<()> {
     std::fs::remove_file(&part).ok();
     // Drop any segmented-download sidecar too.
     let _ = std::fs::remove_file(format!("{}.meta", part.display()));
+    // A video keeps its unfinished files in a folder of its own. A live
+    // worker clears it once more after yt-dlp has stopped.
+    video::remove_parts(&base, id);
     if delete_file {
         // The file may predate categories or the setting may have flipped:
         // try the category dir first, then the flat base. The boundary is

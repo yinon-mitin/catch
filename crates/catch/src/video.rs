@@ -39,6 +39,30 @@ use crate::state::{
 /// yt-dlp's own naming: the video title plus the real extension.
 const DEFAULT_TEMPLATE: &str = "%(title)s.%(ext)s";
 
+/// Folder for one video's unfinished files. yt-dlp names partial files after
+/// the title, one set per stream and fragment, so in the download folder
+/// nothing says which row they belong to. Here the id does. It sits under the
+/// download root, not the video folder, so a change of categories between a
+/// stop and a remove cannot hide it. `None` for an id that is not a plain
+/// name: this path gets deleted recursively.
+fn parts_dir(base: &Path, id: &str) -> Option<PathBuf> {
+    let plain = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| base.join(PARTS_ROOT).join(id))
+}
+
+const PARTS_ROOT: &str = ".catch";
+
+/// Delete a video's unfinished files. The shared parent goes too once empty.
+pub fn remove_parts(base: &Path, id: &str) {
+    if let Some(dir) = parts_dir(base, id) {
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir(base.join(PARTS_ROOT));
+    }
+}
+
 /// What one yt-dlp run left behind.
 struct Run {
     /// The file that ended up in the folder: either the one this run
@@ -106,17 +130,51 @@ pub async fn download_video(
         Ok(())
     })?;
 
-    let Some(mut run) = fetch(id, &url, &dir, audio_only, DEFAULT_TEMPLATE, overwrite).await?
+    let result = transfer(id, &url, &base, &dir, audio_only, overwrite).await;
+    // Only a row that can still be resumed needs its partial files. A removed
+    // row is gone from the state: `remove` deleted the files already, but
+    // yt-dlp may have written more before it stopped.
+    let resumable = load_state().map_or(true, |s| {
+        s.downloads
+            .iter()
+            .any(|d| d.id == id && d.status != Status::Done)
+    });
+    if !resumable {
+        remove_parts(&base, id);
+    }
+    result
+}
+
+/// The transfer itself, for a row this process has claimed.
+async fn transfer(
+    id: &str,
+    url: &str,
+    base: &Path,
+    dir: &Path,
+    audio_only: bool,
+    overwrite: bool,
+) -> Result<PathBuf> {
+    let parts = parts_dir(base, id).with_context(|| format!("unusable download id {id}"))?;
+    let Some(mut run) = fetch(
+        id,
+        url,
+        dir,
+        &parts,
+        audio_only,
+        DEFAULT_TEMPLATE,
+        overwrite,
+    )
+    .await?
     else {
-        return Ok(dir);
+        return Ok(dir.to_path_buf());
     };
     if !run.downloaded {
         // The link was already on disk and yt-dlp skipped the transfer.
         // Catching it again means another file, not a second row pointing
         // at the old one: fetch once more under a free name ("Clip (1).webm").
-        let template = free_copy_template(&dir, &run, &format!("video-{id}"));
-        let Some(second) = fetch(id, &url, &dir, audio_only, &template, true).await? else {
-            return Ok(dir);
+        let template = free_copy_template(dir, &run, &format!("video-{id}"));
+        let Some(second) = fetch(id, url, dir, &parts, audio_only, &template, true).await? else {
+            return Ok(dir.to_path_buf());
         };
         run = second;
     }
@@ -162,7 +220,7 @@ pub async fn download_video(
         }
         // On disk whatever happened to the row, so remember the link: a
         // later catch must still be recognised once the queue is cleared.
-        crate::state::record_saved(state, &url, &base, &dest, crate::state::DownloadKind::Video);
+        crate::state::record_saved(state, url, base, &dest, crate::state::DownloadKind::Video);
         Ok(())
     })?;
     eprintln!("catch: done {id} -> {}", dest.display());
@@ -177,6 +235,7 @@ async fn fetch(
     id: &str,
     url: &str,
     dir: &Path,
+    parts: &Path,
     audio_only: bool,
     template: &str,
     force: bool,
@@ -224,6 +283,9 @@ async fn fetch(
         "before_dl:CATCH_META\t%(title)j\t%(filesize_approx)s",
         "--paths",
         dir.to_str().unwrap_or("."),
+        // Unfinished files stay out of the way until they are whole.
+        "--paths",
+        &format!("temp:{}", parts.display()),
         "-o",
         template,
         "--print",

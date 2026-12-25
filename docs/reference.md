@@ -96,8 +96,8 @@ transfer is active.
 - **Pause** keeps the row and partial data. A paused entry stays in the queue.
 - **Stop** (`cancel`) ends the worker, keeps the row as `cancelled`, and keeps
   partial data for a later resume.
-- **Remove** drops the row and deletes its partial `.part` file and segment
-  manifest. Without `--delete-file`, a finished file stays. With `--delete-file`,
+- **Remove** drops the row and deletes its partial data: the `.part` file and
+  segment manifest, or a video's unfinished files. Without `--delete-file`, a finished file stays. With `--delete-file`,
   Catch also deletes the finished file, but only when it is inside the download
   folder.
 - **Resume** re-queues a paused, errored, or stopped entry and starts it again.
@@ -231,6 +231,7 @@ the backend. Do not document or rely on them as user settings.
 | Download folder | `downloadDir`, else `$XDG_DOWNLOAD_DIR/catch`, else `~/Downloads/catch` |
 | Partial file | `<download folder>/<name>.<id>.part` (or its category folder) |
 | Segment manifest | `<download folder>/<name>.<id>.part.meta` |
+| Unfinished video files | `<download folder>/.catch/<id>/`, deleted when the video finishes or is removed |
 | Quarantined bad state | `$XDG_STATE_HOME/omarchy/catch/state.json.bad-<seconds>` |
 | Native host manifests | Per-browser `NativeMessagingHosts` / `native-messaging-hosts` |
 | Scheduler units | `~/.config/systemd/user/catch-schedule.{service,timer}` |
@@ -269,7 +270,7 @@ never mixed.
 file, keeps the process group so Stop reaches FFmpeg, and treats silence longer
 than `CATCH_VIDEO_IDLE_SECS` as hung. A pause is not a failure: `yt-dlp` keeps
 its partial files and a resume continues. A stopped video keeps its partial data
-for a manual retry.
+for a manual retry; removing the row deletes it.
 
 ### Retries and errors
 

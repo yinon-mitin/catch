@@ -1184,6 +1184,95 @@ fn cancel_during_video_post_processing_kills_the_group() {
     );
 }
 
+// Writes partial files where yt-dlp would: in the `temp:` path when it is
+// given one, next to the finished files otherwise. Then it keeps going until
+// it is stopped, writing one last file on the way out.
+const PARTIAL_YTDLP: &str = r#"#!/bin/bash
+set -u
+home=. temp=
+while [ $# -gt 0 ]; do
+  if [ "$1" = --paths ]; then
+    shift
+    case "$1" in temp:*) temp="${1#temp:}" ;; *) home="$1" ;; esac
+  fi
+  shift
+done
+dir="${temp:-$home}"
+mkdir -p "$dir"
+trap 'mkdir -p "$dir"; printf late >"$dir/Clip.f616.mp4.part-Frag3.part"; exit 1' TERM
+printf bytes >"$dir/Clip.f616.mp4.part"
+printf '{}' >"$dir/Clip.f616.mp4.ytdl"
+printf 'CATCH_PROG\t50\t100\tNA\t1\tdownloading\n'
+: >"${FAKE_READY:?}"
+while :; do sleep 0.1; done
+"#;
+
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.path().is_dir() {
+            out.extend(files_under(&e.path()));
+        } else {
+            out.push(e.file_name().to_string_lossy().into_owned());
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Start a video that never finishes, give it `orders`, wait for its worker.
+fn interrupted_video(name: &str, orders: &[&str]) -> Sandbox {
+    let sb = Sandbox::new(name);
+    sb.fake_ytdlp(PARTIAL_YTDLP);
+    sb.seed(vec![video_row("vid", "http://127.0.0.1:9/watch")]);
+    std::fs::create_dir_all(sb.base()).unwrap();
+    // Someone else's partial file: never Catch's to delete.
+    std::fs::write(sb.base().join("Clip.f616.mp4.other.part"), b"mine").unwrap();
+    let ready = sb.root.join("ready");
+    let mut cmd = sb.cmd();
+    cmd.env("FAKE_READY", &ready)
+        .args(["video", "vid", "--dir", &dir(&sb)]);
+    let child = std::thread::spawn(move || run(cmd, Duration::from_secs(30)));
+    wait_until("partial files", Duration::from_secs(10), || ready.is_file());
+    for order in orders {
+        run_args(&sb, &[order, "vid"], Duration::from_secs(10));
+    }
+    child.join().expect("video thread");
+    sb
+}
+
+#[test]
+fn removing_a_live_video_deletes_its_partial_files() {
+    let sb = interrupted_video("video-remove-live", &["remove"]);
+    assert!(sb.row("vid").is_none());
+    assert_eq!(files_under(&sb.base()), ["Clip.f616.mp4.other.part"]);
+    assert!(!sb.base().join(".catch").exists(), "empty folder left over");
+}
+
+#[test]
+fn stopped_and_paused_videos_keep_partial_files_until_removed() {
+    for order in ["cancel", "pause"] {
+        let sb = interrupted_video(&format!("video-{order}-keep"), &[order]);
+        assert!(
+            files_under(&sb.base()).contains(&"Clip.f616.mp4.part".to_string()),
+            "{order} must keep the data for a resume"
+        );
+        run_args(&sb, &["remove", "vid"], Duration::from_secs(10));
+        assert_eq!(files_under(&sb.base()), ["Clip.f616.mp4.other.part"]);
+    }
+}
+
+#[test]
+fn a_hostile_id_cannot_delete_outside_the_partial_folder() {
+    let sb = Sandbox::new("video-hostile-id");
+    sb.seed(vec![video_row("../Video", "http://127.0.0.1:9/watch")]);
+    std::fs::create_dir_all(sb.base().join("Video")).unwrap();
+    std::fs::create_dir_all(sb.base().join(".catch")).unwrap();
+    std::fs::write(sb.base().join("Video/keep.mp4"), b"mine").unwrap();
+    run_args(&sb, &["remove", "../Video"], Duration::from_secs(10));
+    assert!(sb.base().join("Video/keep.mp4").is_file());
+}
+
 #[test]
 fn pause_during_video_keeps_the_row_paused_not_errored() {
     let sb = Sandbox::new("video-pause");
