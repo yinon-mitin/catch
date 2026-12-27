@@ -15,7 +15,8 @@ and queue; the Catch panel stays a download manager.
 2. Get `tgvid.py` with its `push` command, fill in its `.env`, and log in once
    with `./tgvid.py ui <folder>`. Your keys and session stay in its folder.
 3. Right-click the Catch icon, open the settings (gear), and enter the path to
-   `tgvid.py`.
+   `tgvid.py`. Under **Send to**, pick one of the channels you can post to; until
+   then the channel from tgvid's `.env` is used.
 4. Reload the browser extension once, and check its shortcut. See
    [browser support](browsers.md#reupload).
 
@@ -36,6 +37,19 @@ middle of a list, the window says so and offers to read it again.
 
 Files from **Only download** go to `Reupload/<title>/` in the download folder
 and are listed under **On disk**, where you can send or delete them.
+
+### Stop and pause
+
+Both end the download or the upload within a second or two. **Pause** keeps
+finished files that wait to be sent; **Stop** deletes them, and **Resume**
+downloads them again. A post that Telegram is publishing at that moment still
+goes out, because cutting it off would leave nobody sure whether it exists.
+
+### Channels
+
+A new channel applies to everything not sent yet, including the rest of a
+gallery under way. Each channel has its own history: what one has already can
+be sent to another without a question.
 
 ### Keys in the window
 
@@ -82,7 +96,9 @@ catch reupload retry <job> [item]
 catch reupload settle <job> <item>    # an uncertain post is in the channel
 catch reupload send <job> [item]      # send downloaded files
 catch reupload remove <job> [--files] # --files also deletes downloaded files
+catch reupload channels               # channels you can post to, as JSON
 catch reupload config [--tgvid <path>] [--caption-source on|off]
+                      [--channel <id> --channel-title <name>]
 ```
 
 `catch reupload add -` reads the address from standard input.

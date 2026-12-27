@@ -13,19 +13,32 @@ const NO_TOOL: &str = "#!/bin/sh\necho 'ERROR: No suitable extractor' >&2\nexit 
 
 /// Prints what tgvid prints. MODE decides the outcome.
 const TGVID: &str = r#"#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 mode = open(here + "/mode").read()
 def out(**e): print(json.dumps(e), flush=True)
+if sys.argv[1] == "chats":
+    print(json.dumps([{"id": "-1001", "title": "One"}, {"id": "-1002", "title": "Two"}])); sys.exit()
 files = [a for a in sys.argv[1:] if a.startswith("/")]
+chat = ([a[7:] for a in sys.argv if a.startswith("--chat=")] or ["-1001"])[0]
+open(here + "/chat", "w").write(chat)
 open(here + "/calls", "a").write(json.dumps([os.path.basename(f) for f in files]) + "\n")
 if mode == "login": sys.exit("log in first")
-out(event="ready", channel="Test", limit=1)
+out(event="ready", channel="Test", chat=chat, limit=1)
+open(os.environ["TMPDIR"] + "/leftover", "w").write("x")
 for n, f in enumerate(files):
     assert os.path.isfile(f)
     if mode == "failed": out(event="failed", file=f, error="refused"); continue
+    if mode == "upload" or (mode == "second" and n):
+        out(event="progress", file=f, sent=1, total=9)
+        time.sleep(4)
     out(event="publishing", file=f)
     if mode == "crash": os._exit(9)
+    if mode == "second": time.sleep(2)
+    if mode == "flood":
+        out(event="wait", seconds=60)
+        time.sleep(60)
+    open(here + "/posted", "a").write(f + "\n")
     out(event="sent", file=f, message_id=n, link="https://t.me/c/1/%d" % n)
 "#;
 
@@ -445,5 +458,210 @@ fn a_broken_off_listing_asks_and_can_be_read_again() {
     assert_eq!(
         (&job["question"], &job["found"]),
         (&json!("many"), &json!(2))
+    );
+}
+
+impl Rig {
+    /// Start the worker and wait until the queue file looks right.
+    fn work_until(&self, what: &str, ready: impl Fn(&Value) -> bool) -> std::process::Child {
+        let worker = self
+            .cmd(&["run"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        wait_until(what, LIMIT, || ready(&self.job()));
+        worker
+    }
+
+    fn posted(&self) -> usize {
+        std::fs::read_to_string(self.sb.bin.join("posted"))
+            .map(|t| t.lines().count())
+            .unwrap_or(0)
+    }
+}
+
+/// The address of a file that never ends, and how much of it was taken.
+fn endless() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let taken = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = taken.clone();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.mp4", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let count = count.clone();
+            std::thread::spawn(move || {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 900000000\r\n\r\n",
+                );
+                while stream.write_all(&[7; 4096]).is_ok() {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+        }
+    });
+    (url, taken)
+}
+
+#[test]
+fn stopping_a_download_closes_the_connection_and_leaves_nothing() {
+    use std::sync::atomic::Ordering;
+    let rig = Rig::new("re-stop-download", "ok");
+    let (url, taken) = endless();
+    rig.gallery(&[url]);
+    let id = rig.ok(&["add", "http://127.0.0.1:9/film"]);
+    let mut worker = rig.work_until("bytes arrive", |j| {
+        j["items"][0]["bytes"].as_u64().unwrap_or(0) > 0
+    });
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    // The write under way when the connection closed still counts.
+    std::thread::sleep(Duration::from_millis(200));
+    let after = taken.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(taken.load(Ordering::SeqCst), after, "still downloading");
+    assert_eq!(rig.job()["status"], "stopped");
+    assert_eq!(rig.items(), ["waiting"]);
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+    assert!(rig.calls().is_empty());
+}
+
+#[test]
+fn stopping_a_download_kills_the_tool_and_its_children() {
+    let rig = Rig::new("re-stop-tool", "ok");
+    // Like yt-dlp with ffmpeg: a child that goes on by itself.
+    rig.tool(
+        "yt-dlp",
+        "#!/bin/sh\nhere=$(dirname \"$0\")\ncase \"$*\" in *--paths*) ;; *) echo '{\"title\":\"Film\",\"extractor_key\":\"Site\",\"id\":\"1\",\"webpage_url\":\"http://127.0.0.1:9/v\",\"formats\":[{}]}'; exit;; esac\n(sleep 3; touch \"$here/survived\") &\nprintf 'P\\t5\\t9\\n'\nwait\n",
+    );
+    let id = rig.ok(&["add", "http://127.0.0.1:9/v"]);
+    let mut worker = rig.work_until("the tool runs", |j| j["items"][0]["bytes"] == 5);
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!rig.sb.bin.join("survived").exists());
+    assert_eq!(rig.job()["status"], "stopped");
+}
+
+#[test]
+fn stopping_while_a_file_is_uploaded_posts_nothing_and_deletes_it() {
+    let (rig, web) = (Rig::new("re-stop-upload", "upload"), site());
+    let id = rig.ok(&["add", &web.url("post")]);
+    let mut worker = rig.work_until("the upload runs", |j| j["items"][0]["total"] == 9);
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!((rig.posted(), rig.history()), (0, 0));
+    assert_eq!(rig.job()["status"], "stopped");
+    assert_eq!(rig.items(), ["waiting"]);
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+
+    rig.mode("ok");
+    rig.ok(&["resume", &id]);
+    rig.work();
+    assert_eq!((rig.items(), rig.posted()), (vec!["sent".to_string()], 1));
+}
+
+#[test]
+fn pausing_an_upload_keeps_the_file_for_later() {
+    let (rig, web) = (Rig::new("re-pause-upload", "upload"), site());
+    let id = rig.ok(&["add", &web.url("post")]);
+    let mut worker = rig.work_until("the upload runs", |j| j["items"][0]["total"] == 9);
+    rig.ok(&["pause", &id]);
+    worker.wait().unwrap();
+    assert_eq!((rig.items(), rig.posted()), (vec!["ready".to_string()], 0));
+    assert_eq!(rig.files().len(), 1);
+}
+
+/// Cutting a post off in the middle would leave its outcome unknown.
+#[test]
+fn stopping_lets_the_post_being_published_finish_and_sends_no_more() {
+    let (rig, web) = (Rig::new("re-stop-publish", "second"), site());
+    rig.gallery(&[web.url("1.jpg"), web.url("2.jpg")]);
+    let id = rig.ok(&["add", &web.url("album")]);
+    rig.work();
+    rig.ok(&["confirm", &id]);
+    let mut worker = rig.work_until("publishing", |j| j["items"][0]["publishing"] == true);
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    assert_eq!(rig.items(), ["sent", "waiting"]);
+    assert_eq!((rig.posted(), rig.history()), (1, 1));
+    assert_eq!(rig.job()["status"], "stopped");
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+}
+
+#[test]
+fn a_stop_that_came_too_late_does_not_look_stopped() {
+    let (rig, web) = (Rig::new("re-stop-late", "second"), site());
+    let id = rig.ok(&["add", &web.url("post")]);
+    let mut worker = rig.work_until("publishing", |j| j["items"][0]["publishing"] == true);
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    assert_eq!((rig.items(), rig.history()), (vec!["sent".to_string()], 1));
+    assert_eq!(rig.job()["status"], "done");
+}
+
+#[test]
+fn stopping_a_job_that_waits_deletes_its_files() {
+    let (rig, web) = (Rig::new("re-stop-ready", "ok"), site());
+    rig.ok(&["config", "--tgvid", ""]);
+    let id = rig.ok(&["add", &web.url("post")]);
+    rig.work(); // pauses: there is nothing to send with
+    assert_eq!(
+        (rig.items(), rig.files().len()),
+        (vec!["ready".to_string()], 1)
+    );
+    rig.ok(&["stop", &id]);
+    assert_eq!(rig.items(), ["waiting"]);
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+}
+
+#[test]
+fn the_chosen_channel_gets_the_post_and_has_its_own_history() {
+    let (rig, web) = (Rig::new("re-channel", "ok"), site());
+    let chat = || std::fs::read_to_string(rig.sb.bin.join("chat")).unwrap();
+    let list: Value = serde_json::from_str(&rig.ok(&["channels"])).unwrap();
+    assert_eq!(list[1]["title"], "Two");
+    let pick = |id: &str| rig.ok(&["config", "--channel", id, "--channel-title", "T"]);
+
+    pick("-1001");
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(chat(), "-1001");
+    pick("-1002");
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(
+        (rig.job()["status"].as_str(), chat()),
+        (Some("done"), "-1002".into())
+    );
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(
+        rig.job()["question"],
+        "repeat",
+        "this channel has it already"
+    );
+
+    let out = run(rig.cmd(&["config", "--channel", "--force"]), LIMIT);
+    assert!(!out.status.success());
+}
+
+#[test]
+fn stopping_does_not_wait_out_a_pause_telegram_asked_for() {
+    let (rig, web) = (Rig::new("re-stop-flood", "flood"), site());
+    let id = rig.ok(&["add", &web.url("post")]);
+    let mut worker = rig.work_until("publishing", |j| j["items"][0]["publishing"] == true);
+    let begun = std::time::Instant::now();
+    rig.ok(&["stop", &id]);
+    worker.wait().unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(10));
+    assert_eq!(
+        (rig.items(), rig.posted()),
+        (vec!["waiting".to_string()], 0)
     );
 }

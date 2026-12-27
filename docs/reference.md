@@ -235,7 +235,7 @@ the backend. Do not document or rely on them as user settings.
 | Unfinished video files | `<download folder>/.catch/<id>/`, deleted when the video finishes or is removed |
 | Reupload queue and settings | `$XDG_STATE_HOME/omarchy/catch/reupload.json` |
 | Reupload history and thumbnails | `reupload-history.jsonl` and `reupload-thumbs/` beside it |
-| Reupload files waiting to be sent | `<download folder>/.reupload/<job>/`, deleted after sending |
+| Reupload files waiting to be sent | `<download folder>/.reupload/<job>/`, deleted after sending or stopping |
 | Quarantined bad state | `$XDG_STATE_HOME/omarchy/catch/state.json.bad-<seconds>` |
 | Native host manifests | Per-browser `NativeMessagingHosts` / `native-messaging-hosts` |
 | Scheduler units | `~/.config/systemd/user/catch-schedule.{service,timer}` |

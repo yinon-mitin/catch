@@ -68,7 +68,15 @@ pub enum Action {
         /// Put the source link under each post: on or off.
         #[arg(long, value_parser = ["on", "off"])]
         caption_source: Option<String>,
+        /// Chat id of the channel to send to; empty for tgvid's own setting.
+        #[arg(long, allow_hyphen_values = true)]
+        channel: Option<String>,
+        /// Its name, for the window.
+        #[arg(long, requires = "channel", allow_hyphen_values = true)]
+        channel_title: Option<String>,
     },
+    /// Print the channels you can post to, as JSON.
+    Channels {},
     /// Work through the queue until it is empty.
     Run {},
 }
@@ -148,7 +156,7 @@ pub fn accept(mut request: Request) -> Result<String> {
                     ..Item::default()
                 })
                 .collect();
-            settle_items(&mut job, items);
+            settle_items(&mut job, items, &s.config.channel);
         }
         let id = job.id.clone();
         s.jobs.insert(0, job);
@@ -159,9 +167,9 @@ pub fn accept(mut request: Request) -> Result<String> {
 }
 
 /// Give a job its items and decide whether to start or to ask first.
-fn settle_items(job: &mut Job, mut items: Vec<Item>) {
+fn settle_items(job: &mut Job, mut items: Vec<Item>, channel: &str) {
     let single = items.len() == 1;
-    let known = Known::load();
+    let known = Known::load(channel);
     for (n, item) in items.iter_mut().enumerate() {
         item.id = format!("{:04}", n + 1);
         if job.send && known.has_item(item, single && !job.exact) {
@@ -196,13 +204,17 @@ fn notify(head: &str, body: &str) {
         .status();
 }
 
-/// Delete an item's files that wait to be sent.
-fn drop_staged(item: &Item) -> Result<()> {
+/// Delete those of the files that wait to be sent.
+fn delete_staged<'a>(files: impl IntoIterator<Item = &'a std::path::PathBuf>) -> Result<()> {
     let root = worker::staging(&crate::state::resolve_download_dir(None));
-    for file in item.files.iter().filter(|f| f.path.starts_with(&root)) {
-        store::delete_inside(&root, &file.path)?;
+    for path in files.into_iter().filter(|p| p.starts_with(&root)) {
+        store::delete_inside(&root, path)?;
     }
     Ok(())
+}
+
+fn drop_staged(item: &Item) -> Result<()> {
+    delete_staged(item.files.iter().map(|f| &f.path))
 }
 
 pub async fn run(action: Action) -> Result<()> {
@@ -221,10 +233,19 @@ pub async fn run(action: Action) -> Result<()> {
             return Ok(());
         }
         Action::Run {} => return worker::run().await,
+        Action::Channels {} => {
+            println!("{}", worker::channels().await?);
+            return Ok(());
+        }
         Action::Config {
             tgvid,
             caption_source,
+            channel,
+            channel_title,
         } => {
+            if let Some(id) = channel.as_deref().filter(|c| !c.is_empty()) {
+                anyhow::ensure!(id.parse::<i64>().is_ok(), "a channel id is a number");
+            }
             if let Some(path) = &tgvid {
                 let full = crate::state::expand_home(path.trim());
                 anyhow::ensure!(
@@ -239,6 +260,11 @@ pub async fn run(action: Action) -> Result<()> {
                 }
                 if let Some(on) = caption_source {
                     s.config.caption_source = on == "on";
+                }
+                if let Some(id) = channel {
+                    s.config.channel = id;
+                    s.config.channel_title = channel_title.unwrap_or_default();
+                    s.channel.clear(); // the name of the previous one
                 }
                 Ok(s.config.clone())
             })?;
@@ -266,12 +292,17 @@ pub async fn run(action: Action) -> Result<()> {
             job.error.clear();
             Ok(())
         })?,
-        Action::Stop { job } => store::update(|s| {
-            let job = s.job_mut(&job)?;
-            anyhow::ensure!(job.status != JobStatus::Done, "the job is already done");
-            job.status = JobStatus::Stopped;
-            Ok(())
-        })?,
+        // What is running now is ended by the worker, which sees the status.
+        Action::Stop { job } => {
+            let gone = store::update(|s| {
+                let job = s.job_mut(&job)?;
+                anyhow::ensure!(job.status != JobStatus::Done, "the job is already done");
+                job.status = JobStatus::Stopped;
+                job.error.clear();
+                Ok(job.discard_ready())
+            })?;
+            delete_staged(&gone)?;
+        }
         Action::Resume { job } => store::update(|s| {
             let job = s.job_mut(&job)?;
             anyhow::ensure!(
@@ -348,6 +379,7 @@ pub async fn run(action: Action) -> Result<()> {
                     bytes: file.bytes,
                     thumb: it.thumb.clone(),
                     link: String::new(),
+                    channel: store.config.channel.clone(),
                 })?;
             }
             drop_staged(it)?;

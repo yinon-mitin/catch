@@ -25,6 +25,12 @@ FloatingWindow {
   property string failure: ""
   property bool showSettings: false
   property real freeBytes: 0
+  property var channels: []
+  property string channelsError: ""
+
+  // What the list says until Telegram has answered.
+  readonly property var channelOptions: Reupload.channelOptions(channels, store.config, strings.t("channel.default"))
+  readonly property string channelName: store.config.channel_title || store.channel
 
   readonly property var counts: Reupload.counts(store.jobs, history)
   readonly property bool typedLink: Reupload.isLink(input.text)
@@ -181,6 +187,30 @@ FloatingWindow {
     }
   }
 
+  // Asked when the settings open: it takes a moment and needs the network.
+  Process {
+    id: lister
+    command: ["catch", "reupload", "channels"]
+    stdout: StdioCollector { id: listerOut }
+    stderr: StdioCollector { id: listerErrors }
+    onExited: function (code) {
+      if (code === 0) root.channels = Reupload.parseChannels(listerOut.text)
+      root.channelsError = code === 0 ? ""
+        : listerErrors.text.trim().split("\n")[0].replace(/^Error: /, "") || strings.t("failed")
+    }
+  }
+
+  function loadChannels() {
+    if (needsSetup || lister.running) return
+    channelsError = ""
+    lister.running = true
+  }
+
+  function pickChannel(id) {
+    if (id === (store.config.channel || "")) return
+    run(["config", "--channel", id, "--channel-title", Reupload.channelTitle(channels, id)])
+  }
+
   // Free space for the footer; the worker makes its own check.
   Process {
     id: space
@@ -226,7 +256,7 @@ FloatingWindow {
       anchors.fill: parent
       anchors.margins: Style.spacing.panelPadding
       focus: true
-      blocked: input.activeFocus || pathInput.activeFocus
+      blocked: input.activeFocus || pathInput.activeFocus || channelInput.popupOpen
       onMoveRequested: function (dx, dy) {
         if (dy !== 0) root.moveCursor(dy)
         else root.showSection(Reupload.SECTIONS[(Reupload.SECTIONS.indexOf(root.section) + dx + 4) % 4])
@@ -469,6 +499,32 @@ FloatingWindow {
               onClicked: pathInput.accepted()
             }
           }
+          Label { visible: !root.needsSetup; text: strings.t("settings.channel"); color: root.dim }
+          SearchableDropdown {
+            id: channelInput
+            visible: !root.needsSetup
+            width: parent.width
+            showLabel: false
+            foreground: root.ink
+            placeholderText: strings.t("channel.search")
+            options: root.channelOptions
+            value: root.store.config.channel || ""
+            onChanged: function (id) {
+              root.pickChannel(id)
+              // The control has overwritten its value; show what was saved.
+              value = Qt.binding(function () { return root.store.config.channel || "" })
+              keys.forceActiveFocus()
+            }
+          }
+          Label {
+            visible: !root.needsSetup && text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: lister.running ? strings.t("channel.loading")
+              : root.channelsError !== "" ? root.errorText(root.channelsError) : strings.t("channel.hint")
+            color: root.channelsError !== "" ? root.urgent : root.dim
+            font.pixelSize: Style.font.caption
+          }
           Toggle {
             width: parent.width
             label: strings.t("settings.caption")
@@ -486,10 +542,10 @@ FloatingWindow {
           anchors { left: parent.left; right: diskLabel.left; rightMargin: Style.spacing.md; verticalCenter: parent.verticalCenter }
           text: root.failure !== "" ? root.errorText(root.failure)
             : root.needsSetup ? strings.t("setup")
-            : root.store.channel !== "" ? "󰒊  " + root.store.channel : strings.t("channel.none")
+            : root.channelName !== "" ? "󰒊  " + root.channelName : strings.t("channel.none")
           color: root.failure !== "" || root.needsSetup ? root.urgent : root.dim
           font.pixelSize: Style.font.caption
-          MouseArea { anchors.fill: parent; enabled: root.needsSetup; onClicked: root.showSettings = true }
+          MouseArea { anchors.fill: parent; onClicked: root.showSettings = true }
         }
         Label {
           id: diskLabel
@@ -502,6 +558,13 @@ FloatingWindow {
     }
   }
 
-  onShowSettingsChanged: if (showSettings) pathInput.text = store.config.tgvid || ""
+  onShowSettingsChanged: {
+    if (!showSettings) return
+    pathInput.text = store.config.tgvid || ""
+    loadChannels()
+  }
+  // A new tgvid may belong to another account.
+  readonly property string tgvidPath: store.config.tgvid || ""
+  onTgvidPathChanged: if (showSettings) loadChannels()
   Component.onCompleted: keys.forceActiveFocus()
 }

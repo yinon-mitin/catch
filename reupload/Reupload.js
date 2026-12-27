@@ -24,6 +24,29 @@ function parseHistory(text) {
   return out
 }
 
+function parseChannels(text) {
+  try {
+    var list = JSON.parse(text)
+    return Array.isArray(list) ? list.filter(function (c) { return c && c.id }) : []
+  } catch (e) {
+    return []
+  }
+}
+
+function channelTitle(channels, id) {
+  for (var i = 0; i < channels.length; i++) if (String(channels[i].id) === id) return String(channels[i].title || id)
+  return ""
+}
+
+// tgvid's own channel first; the chosen one is there before the list is.
+function channelOptions(channels, config, own) {
+  var out = [{ value: "", label: own }]
+  var chosen = config.channel || ""
+  if (chosen !== "" && channelTitle(channels, chosen) === "")
+    out.push({ value: chosen, label: config.channel_title || chosen })
+  return out.concat(channels.map(function (c) { return { value: String(c.id), label: String(c.title || c.id) } }))
+}
+
 function isLink(text) {
   return /^https?:\/\/\S+$/i.test(String(text || "").trim())
 }
