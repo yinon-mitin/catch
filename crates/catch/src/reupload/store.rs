@@ -139,6 +139,14 @@ pub struct Store {
     pub jobs: Vec<Job>,
 }
 
+impl Job {
+    /// The page address stands for its one item. Not when the user picked one
+    /// picture: the next one from the same page is a different thing.
+    pub fn page_is_item(&self) -> bool {
+        self.items.len() == 1 && !self.exact
+    }
+}
+
 impl Store {
     pub fn job_mut(&mut self, id: &str) -> Result<&mut Job> {
         self.jobs

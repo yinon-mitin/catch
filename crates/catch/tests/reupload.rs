@@ -395,3 +395,28 @@ fn the_browser_hands_over_a_listing_and_a_worker_starts_on_its_own() {
     });
     assert_eq!(rig.files().len(), 2);
 }
+
+#[test]
+fn two_pictures_picked_on_one_page_are_not_a_repeat() {
+    let (rig, web) = (Rig::new("re-exact", "ok"), site());
+    for picture in ["a.jpg", "b.jpg"] {
+        let mut child = rig
+            .sb
+            .host_cmd()
+            .env("CATCH_REUPLOAD_NO_WORKER", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let request = json!({"reupload": {
+            "page": web.url("post"), "media": [web.url(picture)], "exact": true}});
+        let mut stdin = child.stdin.take().unwrap();
+        std::io::Write::write_all(&mut stdin, &native_frame(&request)).unwrap();
+        read_native_frame(child.stdout.as_mut().unwrap());
+        drop(stdin);
+        child.wait().unwrap();
+        rig.work();
+        assert_eq!(rig.items(), ["sent"], "{picture}");
+    }
+    assert_eq!(rig.history(), 2);
+}

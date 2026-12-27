@@ -565,7 +565,7 @@ async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result
         .iter()
         .find(|j| j.id == job)
         .context("the job is gone")?;
-    let single = j.items.len() == 1;
+    let single = j.page_is_item();
     let mut owner: HashMap<PathBuf, &Item> = HashMap::new();
     let mut cmd = resolve::tool(&program.to_string_lossy());
     cmd.args(["push", "--json"])

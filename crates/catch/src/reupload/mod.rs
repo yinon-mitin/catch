@@ -164,7 +164,7 @@ fn settle_items(job: &mut Job, mut items: Vec<Item>) {
     let known = Known::load();
     for (n, item) in items.iter_mut().enumerate() {
         item.id = format!("{:04}", n + 1);
-        if job.send && known.has_item(item, single) {
+        if job.send && known.has_item(item, single && !job.exact) {
             job.known += 1;
             if !single {
                 item.status = ItemStatus::Duplicate;
@@ -338,7 +338,7 @@ pub async fn run(action: Action) -> Result<()> {
                     at: crate::state::now_secs(),
                     name: it.name.clone(),
                     page: it.page.clone(),
-                    keys: store::item_keys(it, j.items.len() == 1),
+                    keys: store::item_keys(it, j.page_is_item()),
                     sha256: file.sha256.clone(),
                     bytes: file.bytes,
                     thumb: it.thumb.clone(),
