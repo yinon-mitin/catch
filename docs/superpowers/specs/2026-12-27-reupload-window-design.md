@@ -1,6 +1,6 @@
 # Reupload window: design
 
-Status: waiting for approval.
+Status: approved on 2026-12-27.
 
 ## Why
 
@@ -119,7 +119,8 @@ keyboard.
 - **Caption** is empty by default; a setting adds the source link.
 - **Rate limits.** One sender, with the waits Telegram asks for.
 
-Staged files live in `<download folder>/.reupload/<job>/`.
+Staged files live in `<download folder>/.reupload/<job>/`. Files downloaded
+without sending go to `<download folder>/Reupload/<title>/`.
 
 ## Stages
 

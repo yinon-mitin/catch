@@ -9,6 +9,8 @@ Rust or Node.
 - `Cargo.toml` and `crates/catch/` — the backend, `catch` and `catch-host`.
 - `Panel.qml`, `CatchPanel.qml`, `Service.qml`, and `Model.js` — the bar widget,
   layer-shell host, background service, and pure JavaScript helpers.
+- `reupload/` and `crates/catch/src/reupload/` — the Reupload window and its
+  queue, resolver, and worker. They share no state with the download queue.
 - `extensions/chromium-catch/` and `extensions/firefox-catch/` — browser
   extensions. Their `background-3.js` files are byte-identical; CI checks them
   with `cmp`.
@@ -16,7 +18,8 @@ Rust or Node.
 - `bin/configure`, `bin/setup`, `bin/refresh-dist`, `bin/stamp-version`,
   `bin/version`, `bin/check-release`, `bin/lint-qml`, `bin/uninstall`, and
   `bin/render-icons` — install and release tooling.
-- `tests/model.test.js`, `tests/install.test.sh`, and
+- `tests/model.test.js`, `tests/reupload.test.js`, `tests/extension.test.js`,
+  `crates/catch/tests/reupload.rs`, `tests/install.test.sh`, and
   `crates/catch/tests/reliability.rs` — model, installer, and end-to-end tests.
 - `docs/` — design, reference, development, browser, segmented-download, release,
   and binding guides.
@@ -33,6 +36,8 @@ cargo clippy -p catch --all-targets -- -D warnings
 cargo test -p catch --quiet
 
 node tests/model.test.js
+node tests/reupload.test.js
+node tests/extension.test.js   # needs chromium and `cargo build`; skips without
 node --check extensions/chromium-catch/background-3.js
 node --check extensions/firefox-catch/background-3.js
 cmp extensions/chromium-catch/background-3.js extensions/firefox-catch/background-3.js

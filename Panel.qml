@@ -754,18 +754,15 @@ Panel {
   // loaded until it is asked for, and closing it unloads it again.
   function openReupload() {
     if (root.opened) root.close()
-    if (reuploadLoader.active && reuploadLoader.item) {
-      // Already open, perhaps on another workspace: open it afresh here.
-      reuploadLoader.active = false
-    }
+    // Already open, perhaps on another workspace: open it afresh here.
+    reuploadLoader.active = false
     reuploadLoader.active = true
   }
 
-  Loader {
+  LazyLoader {
     id: reuploadLoader
     active: false
-    source: "reupload/ReuploadWindow.qml"
-    onLoaded: item.visible = true
+    source: Qt.resolvedUrl("reupload/ReuploadWindow.qml")
   }
 
   Connections {

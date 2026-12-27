@@ -34,20 +34,20 @@ loaded QML window reads the queue file and calls the CLI.
 
 ## Tasks
 
-- [ ] **1. `tgvid push`.** `push --json [--caption TEXT] FILE...` prints JSON
+- [x] **1. `tgvid push`.** `push --json [--caption TEXT] FILE...` prints JSON
   lines: `ready`, `progress`, `sent` (file, message_id, link), `failed`,
   `unsure`. Tests: GIF becomes an animation, large photo is reduced, WebM is
   converted, albums of ten, lost connection while publishing gives `unsure`.
-- [ ] **2. Queue, resolve, fetch, worker.** Tests: single file kept; album from
+- [x] **2. Queue, resolve, fetch, worker.** Tests: single file kept; album from
   `gallery-dl`; send deletes the original; failed send keeps it; crash while
   sending asks; repeated link asks; repeated gallery item is skipped; low disk
   pauses; an HTML answer is not saved as media.
-- [ ] **3. Browser hand-off.** Native message `reupload`; shortcut
+- [x] **3. Browser hand-off.** Native message `reupload`; shortcut
   `Alt+Shift+U`; menu on the page, link, media, and extension icon; listing scan
   for booru pages and endless feeds. Tests run the collectors on small pages.
-- [ ] **4. Window.** Right-click opens it, middle-click opens the folder.
+- [x] **4. Window.** Right-click opens it, middle-click opens the folder.
   Checked by rendering it with example data in both languages.
-- [ ] **5. Documentation and binaries.** `docs/reupload.md`, README, reference,
+- [x] **5. Documentation and binaries.** `docs/reupload.md`, README, reference,
   browsers, design, development, manifest; then `bin/refresh-dist`.
-- [ ] **6. Real downloads.** Single posts and albums with **Only download**.
+- [x] **6. Real downloads.** Single posts and albums with **Only download**.
   Nothing is sent to Telegram.

@@ -40,6 +40,13 @@ const server = http.createServer((req, res) => {
       `<a href="?page=post&amp;s=list&amp;tags=x&amp;pid=${n}">${n}</a>`).join("")
     return html(posts + pages + `<a href="index.php?page=post&amp;s=random">r</a>`)
   }
+  // A feed: more posts appear when the reader reaches the end.
+  if (url.pathname === "/r/feed") return html(`<div id="f"></div><a href="/r/other">o</a><script>
+    let n = 0
+    const more = () => { for (let i = 0; i < 3 && n < 9; i++) f.insertAdjacentHTML("beforeend",
+      '<p style="height:900px"><a href="/gif/' + (++n) + '">g</a></p>') }
+    more(); addEventListener("scroll", () => { if (innerHeight + scrollY > document.body.scrollHeight - 50) more() })
+  </script>`)
   if (url.pathname === "/photo") return html(`<img src="/small.svg" width="50" height="50"><img src="/large.svg" width="600" height="600">`)
   if (url.pathname.endsWith(".svg")) { res.setHeader("Content-Type", "image/svg+xml"); return res.end(svg) }
   html("")
@@ -94,7 +101,8 @@ async function main() {
     path: path.join(root, "target/debug/catch-host"), allowed_origins: [`chrome-extension://${id}/`] }))
 
   const browser = spawn(chromium, ["--headless=new", "--no-first-run", "--disable-gpu",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    "--remote-debugging-port=0", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
+    `--host-resolver-rules=MAP hardgif.com:80 127.0.0.1:${server.address().port}`, `--user-data-dir=${profile}`,
     `--load-extension=${path.join(root, "extensions/chromium-catch")}`, "about:blank"], {
     stdio: "ignore",
     env: { ...process.env, HOME: home, XDG_STATE_HOME: path.join(home, "state"),
@@ -129,6 +137,11 @@ async function main() {
     assert.deepStrictEqual(board.items.map((i) => new URL(i.url).searchParams.get("id")).sort(),
       ["1", "2", "3", "4", "5", "6"], "every page, each post once")
     assert.strictEqual(board.status, "confirm")
+
+    await press("http://hardgif.com/r/feed")
+    const feed = await until("feed job", () => jobs().find((j) => j.source.endsWith("/r/feed")))
+    assert.strictEqual(feed.items.length, 9, "scrolls to the end of the feed")
+    assert.ok(feed.items.every((i) => /\/gif\/\d$/.test(i.url)))
 
     blocked = true
     const count = jobs().length

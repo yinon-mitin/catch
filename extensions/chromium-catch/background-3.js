@@ -401,7 +401,12 @@ function scanPage(keep, limits) {
       const walk = board() ? await walkBoard() : rule ? await walkFeed(rule) : null;
       if (!walk) request.media = seen();
       else if (walk.blocked) return tell({ failed: "The site wants to check your browser. Reload the page, pass the check, and try again" });
-      else if (walk.posts.size === 0) return tell({ failed: "No posts found in this list" });
+      else if (walk.posts.size === 0) {
+        const check = document.querySelector("script[src*='/cdn-cgi/challenge-platform/']");
+        return tell({ failed: check
+          ? "The site wants to check your browser. Pass the check, then try again"
+          : "No posts found in this list" });
+      }
       else request.posts = Array.from(walk.posts);
       tell({ request });
     } catch (e) {

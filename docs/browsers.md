@@ -82,6 +82,16 @@ catch install-extension
 already exist. Restart that browser. Google Chrome ignores the flag, so load it
 unpacked; Firefox-family still needs the temporary add-on after every launch.
 
+## Reupload
+
+The extension also hands pages to [Reupload](reupload.md): with `Alt+Shift+U`,
+from its icon's right-click menu, or from **Catch** in the page menu. Browsers
+do not assign a shortcut that is already taken, and may not add one to an
+extension that was installed earlier. Set it by hand at
+`chrome://extensions/shortcuts` (Firefox: Add-ons, gear, Manage Extension
+Shortcuts). After updating Catch, press the reload button on the extension's
+card once.
+
 ## Other browsers
 
 Vivaldi, Opera, and other forks are not given a host file. Their downloads stay
