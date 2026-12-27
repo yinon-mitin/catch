@@ -105,9 +105,6 @@ Item {
       // force one scheduling evaluation even if the signature is unchanged.
       root.configured = true
       root.forceEvaluate()
-      // Reupload has a worker of its own. It normally runs by itself; this
-      // continues what a restart interrupted and ends at once when idle.
-      Quickshell.execDetached(["catch", "reupload", "run"])
     }
   }
 

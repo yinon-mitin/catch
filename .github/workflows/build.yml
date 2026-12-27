@@ -50,9 +50,7 @@ jobs:
         run: cargo test -p catch
 
       - name: Model logic
-        run: |
-          node tests/model.test.js
-          node tests/reupload.test.js
+        run: node tests/model.test.js
 
       # The Firefox and Chromium extension scripts are one source of truth.
       - name: Extension JavaScript

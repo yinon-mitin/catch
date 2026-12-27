@@ -29,12 +29,6 @@
     }
   },
   "commands": {
-    "reupload": {
-      "suggested_key": {
-        "default": "Alt+Shift+U"
-      },
-      "description": "Reupload this page to Telegram"
-    },
     "catch-download": {
       "suggested_key": {
         "default": "Alt+Shift+C"

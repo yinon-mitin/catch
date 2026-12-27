@@ -275,7 +275,7 @@ fn tighten_dir(path: &Path) {
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
 }
 
-pub(crate) fn tighten_file(path: &Path) {
+fn tighten_file(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
 }
@@ -621,7 +621,7 @@ fn expand_home_in(path: &str, home: &std::path::Path) -> PathBuf {
     PathBuf::from(trimmed)
 }
 
-pub(crate) fn expand_home(path: &str) -> PathBuf {
+fn expand_home(path: &str) -> PathBuf {
     expand_home_in(path, &home_dir())
 }
 
@@ -1143,7 +1143,7 @@ pub fn with_lock<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 /// Removes the lock directory when it goes out of scope, including on panic.
-pub(crate) struct LockGuard(std::path::PathBuf);
+struct LockGuard(std::path::PathBuf);
 
 impl Drop for LockGuard {
     fn drop(&mut self) {
@@ -1218,7 +1218,7 @@ fn reclaim_stale_lock(lock: &std::path::Path) -> bool {
     make_lock_dir(lock)
 }
 
-pub(crate) fn take_state_lock(lock: &std::path::Path) -> Result<LockGuard> {
+fn take_state_lock(lock: &std::path::Path) -> Result<LockGuard> {
     if make_lock_dir(lock) {
         stamp_lock_owner(lock);
         return Ok(LockGuard(lock.to_path_buf()));

@@ -13,7 +13,6 @@ from the Chromium and Firefox families.
 | [Development](docs/development.md) | Build, test, shipped binaries, release tooling |
 | [Browser support](docs/browsers.md) | Native hosts and loading each extension |
 | [Segmented downloads](docs/segmented-downloads.md) | Range support, resume, work stealing |
-| [Reupload](docs/reupload.md) | From a web page to a private Telegram channel |
 | [Bindings](docs/bindings.md) | The optional Super+D shortcut |
 | [Release](docs/release.md) | Tags, version stamping, CI release flow |
 
@@ -29,8 +28,6 @@ from the Chromium and Firefox families.
   with a plain fallback. See [segmented downloads](docs/segmented-downloads.md).
 - **Panel placements** — under the bar icon, top center, screen center, left or
   right pane, or bottom center.
-- **Reupload** — one key press on a page downloads its media, sends it to your
-  private Telegram channel, and deletes the original. In a window of its own.
 - **Scheduled transfers** — keep downloads inside a window; the panel installs
   the systemd timer.
 
@@ -53,7 +50,6 @@ It uses programs already on an Omarchy machine, except `yt-dlp`:
 | Program | Needed for | Source |
 | --- | --- | --- |
 | `yt-dlp` | Video and audio downloads | **install this one** |
-| `gallery-dl`, `tgvid`, `ffmpeg` | Reupload only | see [Reupload](docs/reupload.md) |
 | `wl-paste`, `wl-copy` | Clipboard access | `wl-clipboard` |
 | `xdg-open` | Opening files and folders | `xdg-utils` |
 | `systemctl`, `omarchy-notification-send` | Schedule, alerts | systemd, Omarchy |
@@ -86,8 +82,7 @@ and other unlisted browsers are unsupported. Details: [browser support](docs/bro
 
 ## Usage and keyboard shortcuts
 
-Left-click the bar icon or press `Super+D`; right-click opens
-[Reupload](docs/reupload.md); middle-click opens the download folder.
+Left-click the bar icon or press `Super+D`; right-click opens the download folder.
 
 - **Add links.** Paste one link or a list and press `enter`; each unique http(s)
   link becomes its own row. `ctrl+v` pastes from anywhere in the panel.

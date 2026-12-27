@@ -410,8 +410,8 @@ Rules:
 - `Enter` is inert for row activation. It opens a finished file; Space marks.
   This avoids opening a file while the user is submitting a pasted link.
 - Hover and keyboard share one cursor. Hovering the panel holds it open.
-- Mouse: left-click the bar mark toggles the panel; right-click opens
-  the Reupload window; middle-click opens the folder. Double-click a finished row to open
+- Mouse: left-click the bar mark toggles the panel; right-click opens the
+  folder; middle-click runs `catch list`. Double-click a finished row to open
   it. Clicking a row sets the cursor.
 - The panel closes on outside click. Clicks in the bar strip pass through so
   another bar icon can be selected in one click.
@@ -430,16 +430,6 @@ accent. Its tooltip is `Model.statusText(queue)`:
 
 The bar mark is a queue signal, not a progress bar. Do not add a second glyph,
 a badge count, or a spinner. The panel is where detail lives.
-
-### Reupload window
-
-`reupload/ReuploadWindow.qml` is an ordinary `FloatingWindow`, not a panel: the
-user leaves it open and tiles it. It is loaded on demand and unloaded on close.
-Fixed header (one field that takes a link or a search), a section list on the
-left, one scrolling list, and a footer with the channel and disk space. Rows
-follow the panel's color roles; the accent marks progress only. The most likely
-action of a row is the first and only bordered button. Its strings live in
-`reupload/i18n/`; every key must exist in both catalogs.
 
 ---
 
