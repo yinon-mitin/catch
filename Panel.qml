@@ -10,7 +10,8 @@ import "Model.js" as Model
 
 // Catch: bar presence plus the queue panel. A click on the mark opens Catch
 // itself — the download queue with per-row pause/resume/cancel — instead of
-// the download folder (right-click still opens the folder).
+// the download folder. Right-click opens the Reupload window, middle-click the
+// folder.
 Panel {
   id: root
   moduleName: "io.github.tahadx.catch"
@@ -747,6 +748,29 @@ Panel {
       root.closePeers()
       root.open()
     }
+  }
+
+  // Reupload lives in its own window with its own queue. Nothing of it is
+  // loaded until it is asked for, and closing it unloads it again.
+  function openReupload() {
+    if (root.opened) root.close()
+    if (reuploadLoader.active && reuploadLoader.item) {
+      // Already open, perhaps on another workspace: open it afresh here.
+      reuploadLoader.active = false
+    }
+    reuploadLoader.active = true
+  }
+
+  Loader {
+    id: reuploadLoader
+    active: false
+    source: "reupload/ReuploadWindow.qml"
+    onLoaded: item.visible = true
+  }
+
+  Connections {
+    target: reuploadLoader.item
+    function onDismissed() { Qt.callLater(function() { reuploadLoader.active = false }) }
   }
 
   function openFolder() {
@@ -1548,6 +1572,7 @@ Panel {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
+    function reupload(): void { root.openReupload() }
   }
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -1625,8 +1650,8 @@ Panel {
     opacity: 1.0
     tooltipText: Model.statusText(root.queue)
     onPressed: function (b) {
-      if (b === Qt.RightButton) root.openFolder()
-      else if (b === Qt.MiddleButton) { if (root.bar) root.bar.run("catch list") }
+      if (b === Qt.RightButton) root.openReupload()
+      else if (b === Qt.MiddleButton) root.openFolder()
       else root.togglePanel()
     }
   }
