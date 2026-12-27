@@ -8,7 +8,7 @@ const path = require("node:path")
 
 const dir = path.join(__dirname, "..", "reupload")
 const src = fs.readFileSync(path.join(dir, "Reupload.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
-const R = new Function(src + "\nreturn { parse, parseHistory, isLink, host, rows, counts, actions, argv, jobFraction, size, SECTIONS }")()
+const R = new Function(src + "\nreturn { parse, parseHistory, isLink, host, rows, counts, actions, argv, parseChannels, channelTitle, channelOptions, jobFraction, size, SECTIONS }")()
 
 const item = (id, status, more) => Object.assign({ id, name: id + ".jpg", url: "https://a/" + id, status, files: [] }, more)
 const single = { id: "s", source: "https://www.site.test/p", title: "One", status: "active", send: true, items: [item("1", "sending", { bytes: 5, total: 10 })] }
@@ -44,6 +44,14 @@ assert.strictEqual(R.actions(unsure)[0], "settle")
 const [disk] = rows("disk")
 assert.deepStrictEqual(R.argv("remove", disk), ["remove", "--files", "k"])
 assert.deepStrictEqual(R.argv("remove", head), ["remove", "a"])
+
+const channels = R.parseChannels('[{"id":"-1001","title":"One"},{"title":"no id"}]')
+assert.deepStrictEqual(R.parseChannels("oops"), [])
+assert.strictEqual(R.channelTitle(channels, "-1001"), "One")
+assert.deepStrictEqual(R.channelOptions(channels, {}, "own").map((o) => o.value), ["", "-1001"])
+// A chosen channel stays visible while the list is loading, and is not doubled after.
+assert.deepStrictEqual(R.channelOptions([], { channel: "-1001", channel_title: "One" }, "own")[1], { value: "-1001", label: "One" })
+assert.strictEqual(R.channelOptions(channels, { channel: "-1001" }, "own").length, 2)
 
 // Both languages say the same things, and every action and status has a name.
 const read = (n) => JSON.parse(fs.readFileSync(path.join(dir, "i18n", n + ".json"), "utf8"))

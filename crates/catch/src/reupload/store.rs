@@ -129,6 +129,9 @@ pub struct Config {
     pub tgvid: String,
     /// Put the source link under each post.
     pub caption_source: bool,
+    /// Where to send: a Telegram chat id. Empty means tgvid's own setting.
+    pub channel: String,
+    pub channel_title: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -145,6 +148,21 @@ impl Job {
     /// picture: the next one from the same page is a different thing.
     pub fn page_is_item(&self) -> bool {
         self.items.len() == 1 && !self.exact
+    }
+
+    /// Forget the files of a stopped job that wait to be sent, and return
+    /// them for deletion. An item that is half in the channel keeps its rest:
+    /// downloading it anew would post the first half twice.
+    pub fn discard_ready(&mut self) -> Vec<PathBuf> {
+        let mut gone = Vec::new();
+        for item in &mut self.items {
+            if item.status == ItemStatus::Ready && !item.files.iter().any(|f| f.sent) {
+                gone.extend(item.files.drain(..).map(|f| f.path));
+                item.status = ItemStatus::Waiting;
+                item.bytes = 0;
+            }
+        }
+        gone
     }
 }
 
@@ -213,6 +231,8 @@ pub struct Sent {
     pub bytes: u64,
     pub link: String,
     pub thumb: String,
+    /// The chat id. Empty in records made before channels could be chosen.
+    pub channel: String,
 }
 
 /// Append and flush to disk before returning: the caller deletes the original
@@ -241,12 +261,16 @@ pub struct Known {
 }
 
 impl Known {
-    pub fn load() -> Known {
+    /// What `channel` has already. Without a chosen channel, or for a record
+    /// that does not name one, assume it does: asking once too often is better
+    /// than posting twice.
+    pub fn load(channel: &str) -> Known {
         let mut known = Known::default();
         let text = std::fs::read_to_string(history_path()).unwrap_or_default();
         for sent in text
             .lines()
             .filter_map(|l| serde_json::from_str::<Sent>(l).ok())
+            .filter(|s| channel.is_empty() || s.channel.is_empty() || s.channel == channel)
         {
             known.keys.extend(sent.keys);
             if !sent.sha256.is_empty() {

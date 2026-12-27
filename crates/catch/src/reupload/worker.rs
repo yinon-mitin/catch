@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 use tokio::task::JoinSet;
 
@@ -280,19 +280,16 @@ fn set_status(job: &str, items: &[String], status: ItemStatus) -> Result<()> {
 }
 
 /// Resolves when the user stops, pauses, or removes the work.
-async fn halted(job: &str, item: Option<&str>) {
+async fn halted(job: &str, item: Option<&str>, running: JobStatus) {
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let Ok(s) = store::load() else { continue };
         let Some(j) = s.jobs.iter().find(|j| j.id == job) else {
             return;
         };
-        match item {
-            None if j.status != JobStatus::Resolving => return,
-            Some(id) if j.status != JobStatus::Active || !j.items.iter().any(|i| i.id == id) => {
-                return
-            }
-            _ => {}
+        let there = item.is_none_or(|id| j.items.iter().any(|i| i.id == id));
+        if j.status != running || !there {
+            return;
         }
     }
 }
@@ -300,9 +297,10 @@ async fn halted(job: &str, item: Option<&str>) {
 async fn resolve_job(job: Job) {
     let found = tokio::select! {
         found = resolve::resolve(&job) => found,
-        () = halted(&job.id, None) => return,
+        () = halted(&job.id, None, JobStatus::Resolving) => return,
     };
     let result = store::update(|s| {
+        let channel = s.config.channel.clone();
         let j = s.job_mut(&job.id)?;
         if j.status != JobStatus::Resolving {
             return Ok(());
@@ -316,7 +314,7 @@ async fn resolve_job(job: Job) {
                 if !found.title.is_empty() {
                     j.title = found.title;
                 }
-                super::settle_items(j, found.items);
+                super::settle_items(j, found.items, &channel);
                 if !found.broken.is_empty() {
                     j.status = JobStatus::Confirm;
                     j.question = "partial".into();
@@ -366,7 +364,7 @@ async fn download_item(job: &str, item: &Item) {
     let dir = staging(&base).join(job).join(&item.id);
     let result = tokio::select! {
         r = download_into(job, item, &dir) => r,
-        () = halted(job, Some(&item.id)) => {
+        () = halted(job, Some(&item.id), JobStatus::Active) => {
             let _ = std::fs::remove_dir_all(&dir);
             let _ = store::update(|s| {
                 let item = s.item_mut(job, &item.id)?;
@@ -400,11 +398,19 @@ async fn download_into(job: &str, item: &Item, dir: &Path) -> Result<()> {
         });
     }
     let thumb = fetch::thumbnail(&files[0].path, &format!("{job}-{}", item.id)).await;
-    let known = Known::load();
+    let known = Known::load(&store::load()?.config.channel);
     let repeated = files.iter().all(|f| known.has_sum(&f.sha256));
 
     store::update(|s| {
         let j = s.job_mut(job)?;
+        if j.status == JobStatus::Stopped {
+            // Stopped at the very end of the download.
+            std::fs::remove_dir_all(dir)?;
+            let it = s.item_mut(job, &item.id)?;
+            it.status = ItemStatus::Waiting;
+            it.bytes = 0;
+            return Ok(());
+        }
         let (send, force, single, title) = (j.send, j.force, j.items.len() == 1, j.title.clone());
         if send && !force && repeated && single {
             j.status = JobStatus::Confirm;
@@ -459,8 +465,11 @@ fn finish_jobs() -> Result<()> {
     let ended = store::update(|s| {
         let mut ended = Vec::new();
         for job in &mut s.jobs {
-            if job.status != JobStatus::Active
-                || job.items.is_empty()
+            // A stop or a pause may come when the last file is already out.
+            if !matches!(
+                job.status,
+                JobStatus::Active | JobStatus::Paused | JobStatus::Stopped
+            ) || job.items.is_empty()
                 || !job.items.iter().all(|i| i.status.finished())
             {
                 continue;
@@ -518,13 +527,18 @@ fn finish_jobs() -> Result<()> {
 }
 
 async fn send_items(job: &str, items: Vec<Item>) {
+    // tgvid's converted copies go here and not to /tmp, which is memory, and
+    // are gone even when it is killed.
+    let scratch = staging(&crate::state::resolve_download_dir(None)).join(format!("{job}.sending"));
     let mut heard: HashSet<PathBuf> = HashSet::new();
-    let result = push(job, &items, &mut heard).await;
-    let _ = store::update(|s| {
+    let result = push(job, &items, &mut heard, &scratch).await;
+    let _ = std::fs::remove_dir_all(&scratch);
+    let gone = store::update(|s| {
         let setup = result.as_ref().err().is_some_and(|e| e.is::<NotSetUp>());
+        let halted = matches!(result, Ok(Pushed::Halted));
         let why = match &result {
             Err(e) => format!("{e:#}"),
-            Ok(()) => "tgvid ended without an answer".to_string(),
+            Ok(_) => "tgvid ended without an answer".to_string(),
         };
         let j = s.job_mut(job)?;
         if setup {
@@ -538,8 +552,10 @@ async fn send_items(job: &str, items: Vec<Item>) {
             if item.files.iter().all(|f| f.sent) {
                 item.status = ItemStatus::Sent;
                 item.publishing = false;
-            } else if setup {
+            } else if setup || (halted && !item.publishing) {
                 item.status = ItemStatus::Ready;
+                item.bytes = 0;
+                item.total = item.files.iter().map(|f| f.bytes).sum();
             } else if item.publishing {
                 item.status = ItemStatus::Unsure;
                 item.error = why.clone();
@@ -548,8 +564,44 @@ async fn send_items(job: &str, items: Vec<Item>) {
                 item.error = why.clone();
             }
         }
-        Ok(())
+        Ok(if j.status == JobStatus::Stopped {
+            j.discard_ready()
+        } else {
+            Vec::new()
+        })
     });
+    if let Err(e) = gone.and_then(|gone| super::delete_staged(&gone)) {
+        eprintln!("catch: reupload {job}: {e:#}");
+    }
+}
+
+enum Pushed {
+    Ended,
+    /// The user stopped or paused the job before everything was out.
+    Halted,
+}
+
+/// The channels tgvid can post to, as it prints them.
+pub async fn channels() -> Result<String> {
+    let program = crate::state::expand_home(store::load()?.config.tgvid.trim());
+    if !program.is_file() {
+        return Err(NotSetUp.into());
+    }
+    let mut cmd = resolve::tool(&program.to_string_lossy());
+    cmd.args(["chats", "--json"])
+        .stdin(std::process::Stdio::null());
+    let child = cmd.spawn().context("start tgvid")?;
+    let group = resolve::Group::of(&child);
+    let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
+        .await
+        .context("Telegram did not answer")??;
+    group.finished();
+    let list = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || serde_json::from_str::<Vec<Value>>(&list).is_err() {
+        let errors = String::from_utf8_lossy(&out.stderr);
+        anyhow::bail!("{}", resolve::last_error(&errors, "tgvid failed"));
+    }
+    Ok(list)
 }
 
 #[derive(Debug)]
@@ -562,7 +614,12 @@ impl std::fmt::Display for NotSetUp {
 impl std::error::Error for NotSetUp {}
 
 /// Hand the files to tgvid and act on each line it prints.
-async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result<()> {
+async fn push(
+    job: &str,
+    items: &[Item],
+    heard: &mut HashSet<PathBuf>,
+    scratch: &Path,
+) -> Result<Pushed> {
     let store = store::load()?;
     let program = crate::state::expand_home(store.config.tgvid.trim());
     if !program.is_file() {
@@ -576,8 +633,13 @@ async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result
     let single = j.page_is_item();
     let mut owner: HashMap<PathBuf, &Item> = HashMap::new();
     let mut cmd = resolve::tool(&program.to_string_lossy());
+    std::fs::create_dir_all(scratch)?;
     cmd.args(["push", "--json"])
+        .env("TMPDIR", scratch)
         .stdin(std::process::Stdio::null());
+    if !store.config.channel.is_empty() {
+        cmd.arg(format!("--chat={}", store.config.channel));
+    }
     if store.config.caption_source {
         cmd.env("TGVID_CAPTION", &j.source);
     }
@@ -596,7 +658,32 @@ async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result
         String::from_utf8_lossy(&text).into_owned()
     });
     let mut lines = tokio::io::BufReader::new(child.stdout.take().context("no stdout")?).lines();
-    while let Some(line) = lines.next_line().await? {
+    let mut group = Some(group);
+    let mut channel = store.config.channel.clone();
+    let mut halting = false;
+    // Posts on their way out right now. Ending tgvid then would leave their
+    // outcome unknown, so a stop waits the moment until they are through.
+    let mut publishing: HashSet<PathBuf> = HashSet::new();
+    // Until then Telegram has told it to wait, and nothing is on its way.
+    let mut quiet_until = Instant::now();
+    let stop = halted(job, None, JobStatus::Active);
+    tokio::pin!(stop);
+    loop {
+        if halting && (publishing.is_empty() || Instant::now() < quiet_until) {
+            if Instant::now() < quiet_until {
+                unpublish(job, items)?;
+            }
+            group.take(); // ends tgvid; what it still said is read below
+        }
+        let line = tokio::select! {
+            biased;
+            line = lines.next_line() => line?,
+            () = &mut stop, if !halting => {
+                halting = true;
+                continue;
+            }
+        };
+        let Some(line) = line else { break };
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -610,19 +697,31 @@ async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result
         let number = |k: &str| event.get(k).and_then(Value::as_u64).unwrap_or(0);
         let kind = text("event");
         if kind == "ready" {
+            if channel.is_empty() {
+                channel = text("chat");
+            }
             store::update(|s| {
                 s.channel = text("channel");
                 Ok(())
             })?;
             continue;
         }
+        if kind == "wait" {
+            quiet_until = Instant::now() + Duration::from_secs(number("seconds"));
+            continue;
+        }
         let path = PathBuf::from(text("file"));
         let Some(item) = owner.get(&path) else {
             continue;
         };
+        match kind.as_str() {
+            "publishing" => publishing.insert(path.clone()),
+            "sent" | "failed" | "unsure" => publishing.remove(&path),
+            _ => false,
+        };
         if kind == "sent" {
             heard.insert(path.clone());
-            sent(job, item, &path, single, &text("link"))?;
+            sent(job, item, &path, single, &text("link"), &channel)?;
             continue;
         }
         store::update(|s| {
@@ -648,16 +747,37 @@ async fn push(job: &str, items: &[Item], heard: &mut HashSet<PathBuf>) -> Result
         })?;
     }
     let status = child.wait().await?;
+    let Some(group) = group else {
+        return Ok(Pushed::Halted);
+    };
     group.finished();
     let errors = errors.await.unwrap_or_default();
     if !status.success() && heard.is_empty() {
         anyhow::bail!("{}", resolve::last_error(&errors, "tgvid failed"));
     }
-    Ok(())
+    Ok(Pushed::Ended)
+}
+
+/// The announced posts did not go out after all.
+fn unpublish(job: &str, items: &[Item]) -> Result<()> {
+    store::update(|s| {
+        for item in items {
+            let it = s.item_mut(job, &item.id)?;
+            it.publishing = false;
+        }
+        Ok(())
+    })
 }
 
 /// The order matters: history first, then the original goes.
-fn sent(job: &str, item: &Item, path: &Path, single: bool, link: &str) -> Result<()> {
+fn sent(
+    job: &str,
+    item: &Item,
+    path: &Path,
+    single: bool,
+    link: &str,
+    channel: &str,
+) -> Result<()> {
     let file = item
         .files
         .iter()
@@ -674,6 +794,7 @@ fn sent(job: &str, item: &Item, path: &Path, single: bool, link: &str) -> Result
         bytes: file.bytes,
         link: link.to_string(),
         thumb,
+        channel: channel.to_string(),
     })?;
     store::update(|s| {
         let it = s.item_mut(job, &item.id)?;
