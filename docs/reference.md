@@ -31,9 +31,11 @@ its own:
 | `catch copy <url> [title...]` | Save an already-caught link again, as a second copy |
 | `catch replace <url>` | Fetch a link again, replacing the saved file |
 | `catch dismiss <url>` | Drop an "already saved" question without downloading |
+| `catch history [--json]` | List the saved files, newest first |
+| `catch forget <url...> [--delete-file]` | Drop links from the history; `--delete-file` also deletes the files |
+| `catch forget --missing` / `--all` | Drop links whose file is gone / every link; files stay |
 | `catch clear` | Drop finished/error/cancelled rows; files stay |
 | `catch status` | Print paths, queue count, binary, version, build |
-| `catch reupload <action>` | The Reupload queue: see [Reupload](reupload.md#commands) |
 | `catch paste` | Queue every http(s) link on the Wayland clipboard |
 | `catch install-hosts [--host <path>]` | Write native host manifests for every browser |
 | `catch install-extension [--dir <path>]` | Update Chromium/Brave/Edge flags files |
@@ -233,9 +235,6 @@ the backend. Do not document or rely on them as user settings.
 | Partial file | `<download folder>/<name>.<id>.part` (or its category folder) |
 | Segment manifest | `<download folder>/<name>.<id>.part.meta` |
 | Unfinished video files | `<download folder>/.catch/<id>/`, deleted when the video finishes or is removed |
-| Reupload queue and settings | `$XDG_STATE_HOME/omarchy/catch/reupload.json` |
-| Reupload history and thumbnails | `reupload-history.jsonl` and `reupload-thumbs/` beside it |
-| Reupload files waiting to be sent | `<download folder>/.reupload/<job>/`, deleted after sending or stopping |
 | Quarantined bad state | `$XDG_STATE_HOME/omarchy/catch/state.json.bad-<seconds>` |
 | Native host manifests | Per-browser `NativeMessagingHosts` / `native-messaging-hosts` |
 | Scheduler units | `~/.config/systemd/user/catch-schedule.{service,timer}` |

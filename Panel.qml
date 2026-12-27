@@ -10,8 +10,8 @@ import "Model.js" as Model
 
 // Catch: bar presence plus the queue panel. A click on the mark opens Catch
 // itself — the download queue with per-row pause/resume/cancel — instead of
-// the download folder. Right-click opens the Reupload window, middle-click the
-// folder.
+// the download folder. Right-click opens the queue and the history in a window
+// of their own, middle-click the folder.
 Panel {
   id: root
   moduleName: "io.github.tahadx.catch"
@@ -750,24 +750,22 @@ Panel {
     }
   }
 
-  // Reupload lives in its own window with its own queue. Nothing of it is
-  // loaded until it is asked for, and closing it unloads it again.
-  function openReupload() {
+  // The queue and history window. Nothing of it is loaded until it is asked
+  // for, and closing it unloads it again.
+  function openWindow() {
     if (root.opened) root.close()
     // Already open, perhaps on another workspace: open it afresh here.
-    reuploadLoader.active = false
-    reuploadLoader.active = true
+    windowLoader.active = false
+    windowLoader.active = true
   }
 
   LazyLoader {
-    id: reuploadLoader
+    id: windowLoader
     active: false
-    source: Qt.resolvedUrl("reupload/ReuploadWindow.qml")
-  }
-
-  Connections {
-    target: reuploadLoader.item
-    function onDismissed() { Qt.callLater(function() { reuploadLoader.active = false }) }
+    QueueWindow {
+      panel: root
+      onDismissed: Qt.callLater(function() { windowLoader.active = false })
+    }
   }
 
   function openFolder() {
@@ -1204,14 +1202,14 @@ Panel {
   // The glyph on a card's left edge: what kind of thing this is. The badge
   // beside it says what state it is in.
   function kindGlyph(d) {
-    if (String(d.kind || "file") === "video") return "󰟍"
+    if (String(d.kind || "file") === "video") return "󰈫"
     var ext = Model.kindLabel(d).toLowerCase()
     if (["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "heic", "tiff"].indexOf(ext) >= 0) return "󰋩"
-    if (["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"].indexOf(ext) >= 0) return "󰎇"
-    if (["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "zst"].indexOf(ext) >= 0) return "󰐐"
-    if (["pdf", "epub"].indexOf(ext) >= 0) return "󰇁"
-    if (["apk", "deb", "rpm", "pkg", "appimage"].indexOf(ext) >= 0) return "󰀳"
-    return "󰈢"
+    if (["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"].indexOf(ext) >= 0) return "󰝚"
+    if (["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "zst"].indexOf(ext) >= 0) return "󰗄"
+    if (["pdf", "epub"].indexOf(ext) >= 0) return "󰈦"
+    if (["apk", "deb", "rpm", "pkg", "appimage"].indexOf(ext) >= 0) return "󰏗"
+    return "󰈔"
   }
 
   // The card's "…" button: reveals that row's actions inline, and only ever
@@ -1569,7 +1567,7 @@ Panel {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
-    function reupload(): void { root.openReupload() }
+    function window(): void { root.openWindow() }
   }
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -1647,7 +1645,7 @@ Panel {
     opacity: 1.0
     tooltipText: Model.statusText(root.queue)
     onPressed: function (b) {
-      if (b === Qt.RightButton) root.openReupload()
+      if (b === Qt.RightButton) root.openWindow()
       else if (b === Qt.MiddleButton) root.openFolder()
       else root.togglePanel()
     }

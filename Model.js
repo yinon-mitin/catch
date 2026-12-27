@@ -454,3 +454,68 @@ function expandHome(path, home) {
   if (p.indexOf("~/") === 0) return h + p.slice(1)
   return p
 }
+
+// ---- The window: queue and history -------------------------------------------
+
+// What `catch history --json` printed. Damaged output is an empty history.
+function parseHistory(text) {
+  var list
+  try { list = JSON.parse(String(text || "")) } catch (e) { return [] }
+  if (!Array.isArray(list)) return []
+  return list.filter(function (e) { return e && typeof e === "object" && e.url && e.path }).map(function (e) {
+    return {
+      key: String(e.url),
+      url: String(e.url),
+      path: String(e.path),
+      file: String(e.file || ""),
+      filename: String(e.path).split("/").pop(),
+      kind: String(e.kind || "file"),
+      status: "done",
+      bytes: Number(e.bytes) || 0,
+      total: Number(e.bytes) || 0,
+      at: Number(e.at) || 0,
+      missing: e.missing === true,
+    }
+  })
+}
+
+// Everything that is not finished. Finished rows are in the history.
+function queueRows(state) {
+  var list = (state && state.downloads) || []
+  return list.filter(function (d) { return d.status !== "done" }).map(function (d) {
+    return Object.assign({ key: d.id }, d)
+  })
+}
+
+// The site without "www.": the rest of a link can hold a private token.
+function siteOf(url) {
+  var m = /^https?:\/\/(?:[^\/?#@]*@)?(?:www\.)?([^\/?#:]+)/i.exec(String(url || ""))
+  return m ? m[1].toLowerCase() : ""
+}
+
+// Every word must be in the name, the title, or the site.
+function matching(rows, query) {
+  var words = String(query || "").toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
+  if (words.length === 0) return rows
+  return rows.filter(function (r) {
+    var text = (String(r.title || "") + " " + r.filename + " " + siteOf(r.url)).toLowerCase()
+    return words.every(function (w) { return text.indexOf(w) >= 0 })
+  })
+}
+
+// The keys that are chosen after a click on `key`, or an arrow key that led
+// there. `how`: "" for this one alone, "toggle", or "range" from `anchor`.
+function choose(keys, picked, anchor, key, how) {
+  if (how === "toggle") {
+    return picked.indexOf(key) >= 0 ? picked.filter(function (k) { return k !== key }) : picked.concat([key])
+  }
+  var a = keys.indexOf(anchor), b = keys.indexOf(key)
+  if (how === "range" && a >= 0 && b >= 0) return keys.slice(Math.min(a, b), Math.max(a, b) + 1)
+  return [key]
+}
+
+// 0 today, 1 yesterday, and so on by the calendar, not by 24 hours.
+function daysAgo(at, now) {
+  var day = function (ms) { var d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) }
+  return Math.round((day(now) - day(at * 1000)) / 86400000)
+}

@@ -2116,3 +2116,86 @@ fn connection_budget_is_enforced_across_workers() {
         "the third worker must wait for a free permit, arrived after {spread:?}"
     );
 }
+
+/// Three saved files: one still there, one deleted elsewhere, and one whose
+/// record points out of the download folder.
+fn with_history(name: &str) -> Sandbox {
+    let sb = Sandbox::new(name);
+    std::fs::create_dir_all(sb.base().join("Video")).unwrap();
+    std::fs::write(sb.base().join("Video/clip.webm"), b"clip").unwrap();
+    std::fs::write(sb.downloads.join("private.txt"), b"mine").unwrap();
+    let saved = |path: &str, at: u64| json!({"path": path, "kind": "file", "bytes": 4, "at": at});
+    sb.write_state(&json!({
+        "version": 1,
+        "downloads": [
+            row("done", "https://a.test/clip", "clip.webm", "done"),
+            row("again", "https://a.test/clip", "clip.webm", "paused"),
+        ],
+        "saved": {
+            "https://a.test/clip": saved("Video/clip.webm", 30),
+            "https://a.test/gone": saved("gone.zip", 20),
+            "https://a.test/out": saved("../private.txt", 10),
+        },
+    }));
+    sb
+}
+
+fn history(sb: &Sandbox) -> Vec<(String, bool)> {
+    let out = run_args(sb, &["history", "--json"], Duration::from_secs(10));
+    let list: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+    list.iter()
+        .map(|e| {
+            let url = e["url"].as_str().unwrap();
+            let name = url.rsplit('/').next().unwrap().to_string();
+            (name, e["missing"].as_bool().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn history_is_newest_first_and_knows_what_is_gone() {
+    let sb = with_history("history-list");
+    let want = [("clip", false), ("gone", true), ("out", true)];
+    assert_eq!(history(&sb), want.map(|(n, m)| (n.to_string(), m)));
+}
+
+#[test]
+fn forget_keeps_files_unless_told_and_never_leaves_the_folder() {
+    let sb = with_history("history-forget");
+    let limit = Duration::from_secs(10);
+    run_args(&sb, &["forget", "https://a.test/clip"], limit);
+    assert!(sb.base().join("Video/clip.webm").exists());
+    assert!(sb.row("done").is_none(), "its finished row goes with it");
+    assert!(sb.row("again").is_some(), "an unfinished row stays");
+    assert_eq!(history(&sb).len(), 2);
+
+    let sb = with_history("history-delete");
+    let args = [
+        "forget",
+        "--delete-file",
+        "https://a.test/clip",
+        "https://a.test/out",
+    ];
+    run_args(&sb, &args, limit);
+    assert!(!sb.base().join("Video/clip.webm").exists());
+    assert!(sb.downloads.join("private.txt").exists());
+    assert_eq!(history(&sb), [("gone".to_string(), true)]);
+}
+
+#[test]
+fn forget_missing_and_all() {
+    let sb = with_history("history-missing");
+    let limit = Duration::from_secs(10);
+    run_args(&sb, &["forget", "--missing"], limit);
+    assert_eq!(history(&sb), [("clip".to_string(), false)]);
+    run_args(&sb, &["forget", "--all"], limit);
+    assert!(history(&sb).is_empty());
+    assert!(sb.base().join("Video/clip.webm").exists());
+
+    // An unplugged disk is not a reason to lose the history.
+    let sb = with_history("history-unplugged");
+    std::fs::remove_dir_all(sb.base()).unwrap();
+    let out = sb.cmd().args(["forget", "--missing"]).output().unwrap();
+    assert!(!out.status.success());
+    assert_eq!(history(&sb).len(), 3);
+}
