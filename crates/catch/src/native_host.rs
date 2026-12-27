@@ -37,14 +37,14 @@ pub async fn run_loop() -> Result<()> {
         handle
             .read_exact(&mut buf)
             .context("read native message body")?;
-        let msg: Incoming = match serde_json::from_slice(&buf) {
+        let mut msg: Incoming = match serde_json::from_slice(&buf) {
             Ok(m) => m,
             Err(e) => {
                 write_message(&Reply::error(&format!("invalid native message: {e}"), 0))?;
                 continue;
             }
         };
-        let mut reply = handle_message(&msg).await;
+        let mut reply = handle_message(&mut msg).await;
         reply.req = msg.req;
         write_message(&reply)?;
         if std::env::var_os("CATCH_HOST_SINGLE_SHOT").is_some() {
@@ -89,6 +89,9 @@ struct Incoming {
     /// a thousand process wake-ups.
     #[serde(default)]
     urls: Vec<Value>,
+    /// Send what is behind a page to Telegram instead of downloading it.
+    #[serde(default)]
+    reupload: Option<crate::reupload::Request>,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,7 +203,13 @@ impl Outcome {
     }
 }
 
-async fn handle_message(msg: &Incoming) -> Reply {
+async fn handle_message(msg: &mut Incoming) -> Reply {
+    if let Some(request) = msg.reupload.take() {
+        return match crate::reupload::accept(request) {
+            Ok(id) => Reply::accepted(id),
+            Err(e) => Reply::error(&format!("{e:#}"), 0),
+        };
+    }
     // Keepalive. Chrome suspends an idle MV3 service worker, which tears the
     // native port down and kills this host; the extension pings so the worker
     // and the port stay alive and a click never pays for a reconnect. Must do

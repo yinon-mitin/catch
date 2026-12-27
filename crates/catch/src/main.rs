@@ -4,6 +4,7 @@ mod drain;
 mod install;
 mod mirror;
 mod native_host;
+mod reupload;
 mod schedule;
 mod segment;
 mod state;
@@ -194,6 +195,11 @@ enum Command {
     Dismiss { url: String },
     /// Drop finished (done/error/cancelled) records. Keeps files.
     Clear {},
+    /// Reupload media from the web to a private Telegram channel.
+    Reupload {
+        #[command(subcommand)]
+        action: reupload::Action,
+    },
     /// Show paths and backend status.
     Status {},
     /// Speak Chrome/Firefox Native Messaging on stdio (spawned by browsers).
@@ -673,6 +679,7 @@ async fn main() -> Result<()> {
             println!("version: {}", env!("CARGO_PKG_VERSION"));
             println!("build: {}", env!("CATCH_GIT_SHA"));
         }
+        Command::Reupload { action } => reupload::run(action).await?,
         Command::NativeHost {} => native_host::run_loop().await?,
     }
     Ok(())
