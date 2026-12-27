@@ -1,6 +1,7 @@
 mod conns;
 mod download;
 mod drain;
+mod history;
 mod install;
 mod mirror;
 mod native_host;
@@ -194,6 +195,27 @@ enum Command {
     Dismiss { url: String },
     /// Drop finished (done/error/cancelled) records. Keeps files.
     Clear {},
+    /// List the files Catch has saved, newest first. The history outlives the
+    /// queue rows.
+    History {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Drop links from the history. Keeps the files unless --delete-file.
+    Forget {
+        /// Links; `-` reads one line of them from stdin.
+        #[arg(required_unless_present_any = ["all", "missing"], conflicts_with_all = ["all", "missing"])]
+        urls: Vec<String>,
+        /// Every link.
+        #[arg(long, conflicts_with = "missing")]
+        all: bool,
+        /// Links whose file is no longer in the download folder.
+        #[arg(long)]
+        missing: bool,
+        /// Delete the saved files too.
+        #[arg(long, conflicts_with_all = ["all", "missing"])]
+        delete_file: bool,
+    },
     /// Show paths and backend status.
     Status {},
     /// Speak Chrome/Firefox Native Messaging on stdio (spawned by browsers).
@@ -660,6 +682,23 @@ async fn main() -> Result<()> {
                 Ok(())
             })?;
             println!("cleared {cleared} record(s)");
+        }
+        Command::History { json } => history::print(json)?,
+        Command::Forget {
+            urls,
+            all,
+            missing,
+            delete_file,
+        } => {
+            let which = if all {
+                history::Which::All
+            } else if missing {
+                history::Which::Missing
+            } else {
+                history::Which::Links(url_arguments(&urls)?)
+            };
+            let count = history::forget(which, delete_file)?;
+            println!("forgot {count} link(s)");
         }
         Command::Status {} => {
             let state = load_state().unwrap_or_default();

@@ -10,7 +10,7 @@ const path = require("node:path")
 const src = fs
   .readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine, sizeUnknown, waterStage, showsWater }")()
+const Model = new Function(src + "\nreturn { placement, parse, displayName, statusText, doneFor, savedFor, empty, clipboardLink, clipboardLinks, statusLabel, statusLabelFor, kindLabel, rowMeta, itemWord, shortPath, expandHome, scheduleSignature, safeRelativePath, bulkPausePlan, deleteTargets, freshAsk, stdinLine, sizeUnknown, waterStage, showsWater, parseHistory, queueRows, siteOf, matching, choose, daysAgo }")()
 
 assert.strictEqual(Model.expandHome("~", "/home/you"), "/home/you")
 assert.strictEqual(Model.expandHome("~/Downloads/catch", "/home/you"), "/home/you/Downloads/catch")
@@ -419,5 +419,29 @@ for (const status of ["queued", "downloading", "paused"]) assert.strictEqual(Mod
 for (const status of ["error", "cancelled"]) { assert.strictEqual(Model.showsWater(status, false), false); assert.strictEqual(Model.showsWater(status, true), false) }
 assert.strictEqual(Model.showsWater("done", false), false)
 assert.strictEqual(Model.showsWater("done", true), true)
+
+// The window: what is unfinished is the queue, what was saved is the history.
+const kept = Model.parseHistory(JSON.stringify([
+  { url: "https://www.example.com/a?token=secret", path: "Video/clip.webm", file: "/d/Video/clip.webm", kind: "video", bytes: 5, at: 9, missing: false },
+  { url: "https://files.example.org/b", path: "b.zip", missing: true }, { url: "https://x" }, null]))
+assert.deepStrictEqual(kept.map((e) => [e.filename, e.missing, e.status]), [["clip.webm", false, "done"], ["b.zip", true, "done"]])
+assert.deepStrictEqual(Model.parseHistory("not json"), [])
+assert.deepStrictEqual(Model.parseHistory("{}"), [])
+assert.deepStrictEqual(Model.queueRows({ downloads: [{ id: "1", status: "done" }, { id: "2", status: "error" }, { id: "3", status: "queued" }] }).map((d) => d.key), ["2", "3"])
+assert.strictEqual(Model.siteOf("https://user:pw@www.Example.com:8080/x?t=1"), "example.com")
+assert.strictEqual(Model.siteOf("nonsense"), "")
+const found = (q) => Model.matching(kept, q).map((e) => e.filename)
+assert.deepStrictEqual(found(" "), ["clip.webm", "b.zip"])
+assert.deepStrictEqual(found("CLIP example"), ["clip.webm"])
+assert.deepStrictEqual(found("secret"), [], "a search never looks into tokens")
+const ks = ["a", "b", "c", "d"]
+assert.deepStrictEqual(Model.choose(ks, ["a", "b"], "a", "c", ""), ["c"])
+assert.deepStrictEqual(Model.choose(ks, ["a"], "a", "c", "toggle"), ["a", "c"])
+assert.deepStrictEqual(Model.choose(ks, ["a", "c"], "a", "c", "toggle"), ["a"])
+assert.deepStrictEqual(Model.choose(ks, [], "d", "b", "range"), ["b", "c", "d"])
+assert.deepStrictEqual(Model.choose(ks, [], "gone", "b", "range"), ["b"])
+const noon = new Date(2026, 11, 27, 0, 30).getTime()
+assert.strictEqual(Model.daysAgo(new Date(2026, 11, 26, 23, 50).getTime() / 1000, noon), 1)
+assert.strictEqual(Model.daysAgo(noon / 1000, noon), 0)
 
 console.log("model.test.js: ok")

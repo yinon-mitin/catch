@@ -24,6 +24,7 @@ should restyle the entire plugin.
 | Concern | File |
 | :--- | :--- |
 | Bar widget, queue panel, settings, confirmations | `Panel.qml` |
+| Queue and history window | `QueueWindow.qml` |
 | Layer-shell host, placement, motion, dismissal | `CatchPanel.qml` |
 | Queue shaping and pure helpers | `Model.js` |
 | Background drain service | `Service.qml` |
@@ -411,10 +412,21 @@ Rules:
   This avoids opening a file while the user is submitting a pasted link.
 - Hover and keyboard share one cursor. Hovering the panel holds it open.
 - Mouse: left-click the bar mark toggles the panel; right-click opens the
-  folder; middle-click runs `catch list`. Double-click a finished row to open
+  queue and history window; middle-click opens the folder. Double-click a finished row to open
   it. Clicking a row sets the cursor.
 - The panel closes on outside click. Clicks in the bar strip pass through so
   another bar icon can be selected in one click.
+
+### Queue and history window
+
+`QueueWindow.qml` is an ordinary `FloatingWindow`, not a panel: the user can
+leave it open and tile it. It is loaded on demand and unloaded on close. The
+panel owns the state and runs the commands. Queue shows unfinished rows, history
+shows the saved index from `catch history --json`; a finished row is never in
+both. Header with two tabs and a search, one scrolling list, a footer that
+counts and acts on the selection. Rows are flat, and history actions appear on
+hover in place of the date. Deleting files, clearing, and removing several rows
+arm first: the button relabels itself and turns urgent.
 
 ---
 

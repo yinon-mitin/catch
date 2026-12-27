@@ -7,7 +7,7 @@ Rust or Node.
 ## Layout
 
 - `Cargo.toml` and `crates/catch/` — the backend, `catch` and `catch-host`.
-- `Panel.qml`, `CatchPanel.qml`, `Service.qml`, and `Model.js` — the bar widget,
+- `Panel.qml`, `CatchPanel.qml`, `QueueWindow.qml`, `Service.qml`, and `Model.js` — the bar widget,
   layer-shell host, background service, and pure JavaScript helpers.
 - `extensions/chromium-catch/` and `extensions/firefox-catch/` — browser
   extensions. Their `background-3.js` files are byte-identical; CI checks them

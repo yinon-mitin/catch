@@ -82,7 +82,9 @@ and other unlisted browsers are unsupported. Details: [browser support](docs/bro
 
 ## Usage and keyboard shortcuts
 
-Left-click the bar icon or press `Super+D`; right-click opens the download folder.
+Left-click the bar icon or press `Super+D`; right-click opens the
+[queue and history](#queue-and-history) in a window; middle-click opens the
+download folder.
 
 - **Add links.** Paste one link or a list and press `enter`; each unique http(s)
   link becomes its own row. `ctrl+v` pastes from anywhere in the panel.
@@ -109,6 +111,25 @@ Left-click the bar icon or press `Super+D`; right-click opens the download folde
 | `tab` / `ctrl+v` | Switch field/rows / paste links |
 | `o` / `s` | Open folder / settings |
 | `esc` / `q` | Back one screen / close |
+
+### Queue and history
+
+Right-click the bar icon. The window has two lists: **Queue** is everything that
+is not finished, **History** is every file Catch has saved, also after its row
+left the panel. History rows open the file or its folder, copy the link, or
+download a file again when it is gone.
+
+| Key | Action |
+| --- | --- |
+| `ctrl+1` / `ctrl+2` | Queue / history |
+| `ctrl+f` | Search names and sites |
+| `↑` `↓`, `shift`, `ctrl+a` | Move, select several, select all |
+| `enter` | Open the file; pause or resume in the queue |
+| `space` | Pause or resume the selected downloads |
+| `delete` | Remove from the list; saved files stay |
+| `shift+delete` | Delete the saved files too (asks once more) |
+| `ctrl+v` | Download copied links |
+| `esc` / `ctrl+w` | Back one step / close |
 
 ## Configuration
 

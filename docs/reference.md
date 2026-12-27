@@ -31,6 +31,9 @@ its own:
 | `catch copy <url> [title...]` | Save an already-caught link again, as a second copy |
 | `catch replace <url>` | Fetch a link again, replacing the saved file |
 | `catch dismiss <url>` | Drop an "already saved" question without downloading |
+| `catch history [--json]` | List the saved files, newest first |
+| `catch forget <url...> [--delete-file]` | Drop links from the history; `--delete-file` also deletes the files |
+| `catch forget --missing` / `--all` | Drop links whose file is gone / every link; files stay |
 | `catch clear` | Drop finished/error/cancelled rows; files stay |
 | `catch status` | Print paths, queue count, binary, version, build |
 | `catch paste` | Queue every http(s) link on the Wayland clipboard |
