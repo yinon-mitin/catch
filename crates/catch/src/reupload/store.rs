@@ -107,7 +107,8 @@ pub struct Job {
     pub send: bool,
     /// The user has agreed to send what was sent before.
     pub force: bool,
-    /// Why the job waits in `Confirm`: "many" or "repeat".
+    /// Why the job waits in `Confirm`: "many", "repeat", or
+    /// "partial".
     pub question: String,
     pub error: String,
     /// What the browser saw on the page, best first. Used when no tool knows

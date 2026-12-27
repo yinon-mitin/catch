@@ -29,6 +29,7 @@
   "status.unsure": "May have been posted",
   "question.repeat": "This was sent before. Send it again?",
   "question.many": "Found %1, new %2",
+  "question.partial": "The site broke off the list. Found %1, new %2",
   "progress": "%1 of %2",
   "action.confirm": "Start",
   "action.again": "Send again",

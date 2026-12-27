@@ -68,7 +68,7 @@ FloatingWindow {
   function detail(row) {
     if (row.status === "confirm")
       return row.question === "repeat" ? strings.t("question.repeat")
-        : strings.t("question.many").arg(Commons.I18n.formatNumber(row.found)).arg(Commons.I18n.formatNumber(row.found - row.known))
+        : strings.t(row.question === "partial" ? "question.partial" : "question.many").arg(Commons.I18n.formatNumber(row.found || 0)).arg(Commons.I18n.formatNumber((row.found || 0) - (row.known || 0)))
     if (row.error !== "") return errorText(row.error)
     var parts = [strings.t("status." + row.status)]
     if (row.kind === "job" && row.count > 0) parts.push(strings.t("progress").arg(Commons.I18n.formatNumber(row.done)).arg(Commons.I18n.formatNumber(row.count)))

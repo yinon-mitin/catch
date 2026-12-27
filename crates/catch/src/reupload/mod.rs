@@ -252,6 +252,7 @@ pub async fn run(action: Action) -> Result<()> {
             // does not, its repeated items stay skipped.
             job.force = job.question == "repeat";
             job.question.clear();
+            job.error.clear();
             job.status = JobStatus::Active;
             if job.items.iter().all(|i| i.status == ItemStatus::Duplicate) {
                 job.status = JobStatus::Done;
@@ -290,7 +291,11 @@ pub async fn run(action: Action) -> Result<()> {
         Action::Retry { job, item } => store::update(|s| {
             let job = s.job_mut(&job)?;
             job.error.clear();
-            if job.items.is_empty() {
+            let partial = job.status == JobStatus::Confirm && job.question == "partial";
+            if job.items.is_empty() || partial {
+                job.items.clear();
+                job.known = 0;
+                job.question.clear();
                 job.status = JobStatus::Resolving;
                 return Ok(());
             }

@@ -317,6 +317,11 @@ async fn resolve_job(job: Job) {
                     j.title = found.title;
                 }
                 super::settle_items(j, found.items);
+                if !found.broken.is_empty() {
+                    j.status = JobStatus::Confirm;
+                    j.question = "partial".into();
+                    j.error = found.broken;
+                }
             }
         }
         Ok(())
@@ -341,6 +346,9 @@ fn announce(job: &str) {
     match j.status {
         JobStatus::Confirm if j.question == "repeat" => {
             super::notify("Sent before. Send again?", title)
+        }
+        JobStatus::Confirm if j.question == "partial" => {
+            super::notify("The list is incomplete", title)
         }
         JobStatus::Confirm => super::notify(
             &format!("Found {}, new {}", j.found, j.found - j.known),

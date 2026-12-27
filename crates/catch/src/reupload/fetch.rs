@@ -41,6 +41,9 @@ pub async fn fetch(job: &str, item: &Item, dir: &Path) -> Result<Vec<PathBuf>> {
     match item.via {
         Via::Page => {
             let found = page(&item.url, &[]).await?;
+            if !found.broken.is_empty() {
+                bail!("{}", found.broken);
+            }
             for part in &found.items {
                 one(job, &item.id, part, dir).await?;
             }

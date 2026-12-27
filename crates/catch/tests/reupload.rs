@@ -420,3 +420,30 @@ fn two_pictures_picked_on_one_page_are_not_a_repeat() {
     }
     assert_eq!(rig.history(), 2);
 }
+
+#[test]
+fn a_broken_off_listing_asks_and_can_be_read_again() {
+    let (rig, web) = (Rig::new("re-partial", "ok"), site());
+    let broken = json!([[3, web.url("1.jpg"), {}], [-1, {"message": "404 Not Found"}]]);
+    rig.gallery(&[]);
+    std::fs::write(rig.sb.bin.join("list.json"), broken.to_string()).unwrap();
+    let id = rig.ok(&["add", &web.url("album")]);
+    rig.work();
+    let job = rig.job();
+    assert_eq!(
+        (&job["status"], &job["question"]),
+        (&json!("confirm"), &json!("partial"))
+    );
+    assert!(
+        rig.calls().is_empty(),
+        "an incomplete list is not sent by itself"
+    );
+    rig.gallery(&[web.url("1.jpg"), web.url("2.jpg")]);
+    rig.ok(&["retry", &id]);
+    rig.work();
+    let job = rig.job();
+    assert_eq!(
+        (&job["question"], &job["found"]),
+        (&json!("many"), &json!(2))
+    );
+}

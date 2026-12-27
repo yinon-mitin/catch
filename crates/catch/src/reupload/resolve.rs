@@ -12,6 +12,8 @@ use tokio::io::AsyncWriteExt;
 pub struct Found {
     pub title: String,
     pub items: Vec<Item>,
+    /// The listing ended early with this error: there may be more.
+    pub broken: String,
 }
 
 /// Media sites routinely refuse unknown clients, so this asks the way a
@@ -99,6 +101,7 @@ pub async fn resolve(job: &Job) -> Result<Found> {
                 .iter()
                 .map(|url| media_item(url, &job.source))
                 .collect(),
+            broken: String::new(),
         });
     }
     let mut found = page(&job.source, &job.media).await?;
@@ -139,6 +142,7 @@ pub async fn page(source: &str, seen: &[String]) -> Result<Found> {
         return Ok(Found {
             title: html.as_deref().map(title_of).unwrap_or_default(),
             items: vec![media_item(&url, source)],
+            broken: String::new(),
         });
     }
     if let Some(found) = yt_dlp(source, true).await? {
@@ -190,6 +194,9 @@ pub fn gallery_config(url: &str) -> Result<Vec<String>> {
 async fn gallery_dl(source: &str) -> Result<Option<Found>> {
     let mut cmd = tool("gallery-dl");
     cmd.args(gallery_config(source)?)
+        // Some sites answer 404 now and then for a post that exists, and one
+        // such answer ends the whole listing.
+        .args(["--retries", "3", "--option", "retry-codes=[404,429,430]"])
         .args(["--resolve-json", "--input-file", "-"]);
     let out = match ask(cmd, source, LISTING_LIMIT).await {
         Ok(out) => out,
@@ -269,7 +276,11 @@ fn parse_gallery(json: &str, source: &str) -> Result<Option<Found>> {
     }
     let mut seen = std::collections::HashSet::new();
     items.retain(|i| seen.insert(address_key(&i.url)));
-    Ok(Some(Found { title, items }))
+    Ok(Some(Found {
+        title,
+        items,
+        broken: failure,
+    }))
 }
 
 fn plain_failure(message: &str) -> String {
@@ -360,6 +371,7 @@ async fn yt_dlp(source: &str, guess: bool) -> Result<Option<Found>> {
     Ok((!items.is_empty()).then(|| Found {
         title: text(&info, "title"),
         items,
+        broken: String::new(),
     }))
 }
 
@@ -577,6 +589,13 @@ mod tests {
         assert_eq!(found.items[1].index, 4);
         assert_eq!(found.items[1].via, Via::YtDlp);
         assert!(!found.items[1].name.contains('/'));
+    }
+
+    #[test]
+    fn a_listing_that_broke_off_says_so() {
+        let json = r#"[[3,"https://a/1.jpg",{}],[-1,{"error":"HttpError","message":"404"}]]"#;
+        let found = parse_gallery(json, "https://a/g").unwrap().unwrap();
+        assert_eq!((found.items.len(), found.broken.as_str()), (1, "404"));
     }
 
     #[test]

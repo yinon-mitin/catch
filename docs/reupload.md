@@ -31,7 +31,8 @@ and queue; the Catch panel stays a download manager.
 
 A single post starts at once. A gallery, profile, or list first shows how many
 items it has and how many are new, and waits for **Start**. Repeated items are
-skipped; a single post that was sent before asks.
+skipped; a single post that was sent before asks. If the site breaks off in the
+middle of a list, the window says so and offers to read it again.
 
 Files from **Only download** go to `Reupload/<title>/` in the download folder
 and are listed under **On disk**, where you can send or delete them.

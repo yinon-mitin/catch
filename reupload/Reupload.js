@@ -138,6 +138,9 @@ function rows(section, jobs, history, open, needle, limit) {
       one.status = job.status === "active" || job.status === "error" || job.status === "done"
         ? one.status : job.status
       one.question = job.question || ""
+      one.found = job.found || 0
+      one.known = job.known || 0
+      if (one.question === "partial") one.item = "" // the question is about the list
       one.error = one.error || job.error || ""
       out.push(one)
       continue
@@ -154,7 +157,8 @@ function rows(section, jobs, history, open, needle, limit) {
 function actions(row) {
   if (row.kind === "sent") return row.link ? ["open"] : []
   switch (row.status) {
-    case "confirm": return row.nested ? [] : ["confirm", "remove"]
+    case "confirm": return row.nested ? []
+      : row.question === "partial" ? ["retry", "confirm", "remove"] : ["confirm", "remove"]
     case "resolving": return ["remove"]
     case "active": return ["pause", "stop"]
     case "paused":
