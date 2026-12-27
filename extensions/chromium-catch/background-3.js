@@ -280,6 +280,185 @@ function scrapeFiles(tab) {
     .catch(() => {});
 }
 
+// Reupload: hand the page to Catch's second queue, which downloads it, sends
+// it to Telegram, and deletes the original. The page is read by one function
+// that runs inside it, because only the browser sees what the user sees:
+// players built by scripts, endless feeds, and listings behind a site check.
+//
+// It reports with messages instead of a return value. A long listing takes
+// minutes, and the background worker may be restarted meanwhile.
+function scanPage(keep, limits) {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const web = (u, base) => {
+    try {
+      const url = new URL(u, base || document.baseURI);
+      return /^https?:$/.test(url.protocol) ? url.href : "";
+    } catch (e) { return ""; }
+  };
+  const tell = (msg) => {
+    try { chrome.runtime.sendMessage(Object.assign({ reuploadScan: true }, msg)); } catch (e) {}
+  };
+
+  // Boards running Gelbooru: every page of the list links to its posts and to
+  // the next page.
+  const board = () => {
+    const q = new URLSearchParams(location.search);
+    return q.get("page") === "post" && q.get("s") === "list";
+  };
+  const boardPosts = (doc, base) => Array.from(doc.querySelectorAll("a[href]"))
+    .map((a) => web(a.getAttribute("href"), base))
+    .filter((u) => {
+      if (!u) return false;
+      const q = new URL(u);
+      return q.host === location.host && q.searchParams.get("page") === "post" &&
+        q.searchParams.get("s") === "view" && /^\d+$/.test(q.searchParams.get("id") || "");
+    })
+    .map((u) => {
+      const q = new URL(u);
+      return q.origin + q.pathname + "?page=post&s=view&id=" + q.searchParams.get("id");
+    });
+  const nextPage = (doc, base) => {
+    const here = Number(new URL(base).searchParams.get("pid") || 0);
+    const pids = Array.from(doc.querySelectorAll("a[href*='pid=']"))
+      .map((a) => web(a.getAttribute("href"), base))
+      .filter((u) => u && new URL(u).host === location.host &&
+        new URL(u).searchParams.get("s") === "list")
+      .filter((u) => Number(new URL(u).searchParams.get("pid")) > here)
+      .sort((a, b) => new URL(a).searchParams.get("pid") - new URL(b).searchParams.get("pid"));
+    return pids[0] || "";
+  };
+  async function walkBoard() {
+    const posts = new Set(boardPosts(document, location.href));
+    let next = nextPage(document, location.href);
+    while (next && posts.size < limits.posts) {
+      tell({ found: posts.size });
+      await pause(limits.pause);
+      const res = await fetch(next, { credentials: "same-origin" });
+      if (!res.ok) return { posts, blocked: true };
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const before = posts.size;
+      for (const u of boardPosts(doc, next)) posts.add(u);
+      if (posts.size === before) break;
+      next = nextPage(doc, next);
+    }
+    return { posts };
+  }
+
+  // Feeds that grow while you scroll.
+  const FEEDS = { "hardgif.com": /^\/gif\/\d+/ };
+  const feedRule = () => {
+    const rule = FEEDS[location.hostname.replace(/^www\./, "")];
+    return rule && !rule.test(location.pathname) ? rule : null;
+  };
+  async function walkFeed(rule) {
+    const posts = new Set();
+    const collect = () => {
+      for (const a of document.links) {
+        if (a.host === location.host && rule.test(a.pathname)) posts.add(a.origin + a.pathname);
+      }
+    };
+    collect();
+    const top = window.scrollY;
+    for (let still = 0; still < 3 && posts.size < limits.feed;) {
+      const before = posts.size;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await pause(limits.pause);
+      collect();
+      still = posts.size === before ? still + 1 : 0;
+      tell({ found: posts.size });
+    }
+    window.scrollTo(0, top);
+    return { posts: new Set(Array.from(posts).slice(0, limits.feed)) };
+  }
+
+  // One post: what is largest on the screen. A player fed by a script has no
+  // address of its own; then nothing is offered and yt-dlp gets its turn.
+  const seen = () => {
+    const area = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width * r.height;
+    };
+    const large = (list) => Array.from(list).filter((el) => area(el) > 40000)
+      .sort((a, b) => area(b) - area(a));
+    const players = large(document.querySelectorAll("video"));
+    if (players.length > 0) {
+      const v = players[0];
+      const from = [v.currentSrc, v.src].concat(Array.from(v.querySelectorAll("source"), (s) => s.src));
+      return from.map((u) => (u ? web(u) : "")).filter(Boolean).slice(0, 1);
+    }
+    const picture = large(document.images)[0];
+    if (!picture) return [];
+    // The picture often links to its full-size file.
+    const link = picture.closest("a[href]");
+    if (link && /\.(jpe?g|png|webp|gif|avif)$/i.test(link.pathname)) return [web(link.href)];
+    return [web(picture.currentSrc || picture.src)].filter(Boolean);
+  };
+
+  (async () => {
+    const request = { page: location.href, title: document.title, keep, media: [], posts: [] };
+    try {
+      const rule = feedRule();
+      const walk = board() ? await walkBoard() : rule ? await walkFeed(rule) : null;
+      if (!walk) request.media = seen();
+      else if (walk.blocked) return tell({ failed: "The site wants to check your browser. Reload the page, pass the check, and try again" });
+      else if (walk.posts.size === 0) {
+        const check = document.querySelector("script[src*='/cdn-cgi/challenge-platform/']");
+        return tell({ failed: check
+          ? "The site wants to check your browser. Pass the check, then try again"
+          : "No posts found in this list" });
+      }
+      else request.posts = Array.from(walk.posts);
+      tell({ request });
+    } catch (e) {
+      tell({ failed: String((e && e.message) || e) });
+    }
+  })();
+}
+
+const SCAN_LIMITS = { posts: 5000, feed: 200, pause: 1200 };
+
+function badge(text, title, bad) {
+  try {
+    chrome.action.setBadgeText({ text });
+    chrome.action.setBadgeBackgroundColor({ color: bad ? "#c0392b" : "#4a4a4a" });
+    chrome.action.setTitle({ title: title || "Catch this download" });
+  } catch (e) {}
+}
+
+function sendReupload(request) {
+  ask({ reupload: request }, (reply) => {
+    if (!reply) return markUnreachable();
+    if (!reply.ok) return badge("!", reply.error || "Catch refused this page", true);
+    badge("✓", "Handed to Reupload", false);
+    setTimeout(clearUnreachable, 2500);
+  });
+}
+
+function reuploadPage(tab, keep) {
+  if (!tab || tab.id === undefined || !httpUrl(tab.url)) return;
+  badge("…", "Reading the page", false);
+  chrome.scripting
+    .executeScript({ target: { tabId: tab.id }, func: scanPage, args: [keep, SCAN_LIMITS] })
+    // A page the browser protects from scripts: Catch can still try its address.
+    .catch(() => sendReupload({ page: tab.url, title: pageTitle(tab), keep }));
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || !msg.reuploadScan || sender.id !== chrome.runtime.id) return;
+  if (msg.failed) badge("!", msg.failed, true);
+  else if (msg.request) sendReupload(msg.request);
+  else badge(String(msg.found), "Reading the list", false);
+});
+
+// A link leads to a post. A picture or video without a link is taken as it is.
+function reuploadItem(info, tab) {
+  const link = httpUrl(info.linkUrl);
+  const src = httpUrl(info.srcUrl);
+  if (link) sendReupload({ page: link });
+  else if (src) sendReupload({ page: httpUrl(pageUrl(tab)) || src, title: pageTitle(tab), media: [src], exact: true });
+  else reuploadPage(tab, false);
+}
+
 function pageUrl(tab) {
   return tab && typeof tab.url === "string" ? tab.url : "";
 }
@@ -383,6 +562,8 @@ function buildMenus() {
         ["catch-all-files", "Catch documents & archives", ["page"]],
         ["catch-selected", "Catch selected links", ["selection"]],
         ["sep-bottom", "", []],
+        ["reupload-item", "Reupload to Telegram", ["link", "image", "video"]],
+        ["reupload-page", "Reupload this page to Telegram", ["page"]],
         ["catch-this", "Catch this", ["link", "image", "video", "audio"]],
         ["browser-download", "Download with browser", ["link"]],
         ["open-folder", "Open Catch folder", ["page", "link"]],
@@ -392,6 +573,9 @@ function buildMenus() {
         if (title === "") chrome.contextMenus.create({ id, parentId: "catch", type: "separator", contexts: ["page", "link", "image", "video", "audio", "selection"] });
         else chrome.contextMenus.create({ id, parentId: "catch", title, contexts });
       }
+      // On the extension's own icon.
+      chrome.contextMenus.create({ id: "reupload-send", title: "Reupload to Telegram", contexts: ["action"] });
+      chrome.contextMenus.create({ id: "reupload-keep", title: "Only download with Reupload", contexts: ["action"] });
     } catch (e) {}
   });
 }
@@ -413,6 +597,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   switch (info.menuItemId) {
     case "catch-video": sendVideo(url || page, pageTitle(tab), false); break;
     case "catch-audio": sendVideo(url || page, pageTitle(tab), true); break;
+    case "reupload-item": reuploadItem(info, tab); break;
+    case "reupload-page":
+    case "reupload-send": reuploadPage(tab, false); break;
+    case "reupload-keep": reuploadPage(tab, true); break;
     case "open-folder": send({ action: "open-folder" }); break;
     case "catch-this": sendUrl(url || page, pageTitle(tab)); break;
     case "catch-all-links": scrape(tab, "links"); break;
@@ -435,9 +623,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 chrome.commands.onCommand.addListener((command) => {
-  if (command !== "catch-download") return;
+  if (command !== "catch-download" && command !== "reupload") return;
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0];
+    if (command === "reupload") return reuploadPage(tab, false);
     sendUrl(pageUrl(tab), pageTitle(tab));
   });
 });
